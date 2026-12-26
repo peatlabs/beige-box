@@ -301,9 +301,14 @@ The emulator window has three buttons at the right of its title bar, also in the
   image, drag it to the Trash or choose **Put Away** on the old Mac, or choose
   **Eject** in the Disks menu. Images mounted this way are also gone after a restart of
   the old Mac. CD images from Settings can be ejected too (not the disk the old Mac
-  started from); they're back after a restart. If the host's Finder was asked
-  to open an old image before, macOS keeps the file locked without showing a disk; Beige
-  Box then ejects it there and mounts it.
+  started from); they're back after a restart. If the host's
+  Finder was asked to open an old image before, macOS keeps the file locked without showing
+  a disk; Beige Box then ejects it there and mounts it.
+- **Installers on several floppies** ask for the next disk and wait until it's inserted; some
+  don't notice disks that are in already. When a dialog in the old Mac asks for a disk by
+  name, Beige Box inserts it: a disk that was mounted before, or one whose image is in the
+  same folder. So mounting the first disk is usually enough. To insert a disk again
+  yourself, choose its image once more with Mount Disk Image.
 - **Open Shared Folder** (folder): shows the shared folder in the Finder.
 - **Settings** (gear).
 
@@ -413,7 +418,7 @@ proxy for old browsers**. Its HTML rules and character table follow
   scroll wheels, so they are told that a scroll bar's arrow was clicked. Works in the
   Finder, SimpleText, Open dialogs, Deluxe Music and iCab. If a program doesn't
   respond, choose arrow keys or Page Up and Page Down under **Scroll wheel** in the
-  machine's settings (or turn it off).
+  machine's settings (or turn it off). Pinching and rotating on a trackpad do nothing.
 - **Clock:** the old Mac's clock follows this Mac's, and at startup it gets this
   Mac's time zone and daylight saving (the Map and Date & Time control panels).
 - **Window position** is remembered for each machine, and the window stays put

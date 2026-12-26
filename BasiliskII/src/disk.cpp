@@ -116,12 +116,17 @@ static pthread_mutex_t pending_lock = PTHREAD_MUTEX_INITIALIZER;
 static void (*insert_failed_callback)(const char *path, bool read_only, const char *reason) = NULL;
 static void insert_pending_images(void);
 static void expire_ejects(void);
+static void check_disk_request(void);
 
 // Disks the host wants to eject (any thread may queue them)
 struct pending_eject {
 	string path;
 	int seconds;			// Left for the old Mac to react
+	bool again;				// Insert it again afterwards
+	bool read_only;			// How to
 };
+static vector<known_image> known_images;		// Every image that was in a slot
+static void (*wanted_callback)(const string &text, const vector<known_image> &known) = NULL;
 static vector<pending_eject> pending_ejects;
 static vector<mounted_disk> mounted_disks;		// Both protected by pending_lock
 static void (*eject_failed_callback)(const char *path, int error) = NULL;
@@ -686,6 +691,16 @@ static void update_mounted_disks(void)
 		d.path = info->path;
 		d.can_eject = !is_boot_drive(info->num);
 		found.push_back(d);
+		if (d.can_eject && info->slot) {
+			size_t i = 0;
+			while (i < known_images.size() && known_images[i].path != d.path)
+				i++;
+			if (i == known_images.size())
+				known_images.push_back(known_image());
+			known_images[i].name = d.name;
+			known_images[i].path = d.path;
+			known_images[i].read_only = info->read_only;
+		}
 	}
 	pthread_mutex_lock(&pending_lock);
 	mounted_disks.swap(found);
@@ -714,6 +729,7 @@ void DiskInterrupt(void)
 	insert_pending_images();
 	mount_mountable_volumes();
 	update_mounted_disks();
+	check_disk_request();
 	expire_ejects();
 }
 
@@ -767,9 +783,130 @@ void DiskEjectImage(const char *path)
 	pending_eject e;
 	e.path = path;
 	e.seconds = EJECT_TIMEOUT;
+	e.again = e.read_only = false;
 	pthread_mutex_lock(&pending_lock);
 	pending_ejects.push_back(e);
 	pthread_mutex_unlock(&pending_lock);
+}
+
+void DiskInsertAgain(const char *path, bool read_only)
+{
+	pending_eject e;
+	e.path = path;
+	e.seconds = EJECT_TIMEOUT;
+	e.again = true;
+	e.read_only = read_only;
+	pthread_mutex_lock(&pending_lock);
+	bool waiting = false;
+	for (size_t i = 0; i < pending_ejects.size(); i++)
+		waiting = waiting || pending_ejects[i].path == e.path;
+	if (!waiting)
+		pending_ejects.push_back(e);
+	pthread_mutex_unlock(&pending_lock);
+}
+
+void DiskSetWantedCallback(void (*callback)(const string &text, const vector<known_image> &known))
+{
+	wanted_callback = callback;
+}
+
+/*
+ *  Installers on several floppies ask for the next one in a dialog, and wait until it's
+ *  inserted. Look for such a dialog, once a second. This happens at interrupt time, so it
+ *  only reads memory.
+ */
+
+static const uint32 WindowList = 0x9d6;
+static const uint32 DAStrings = 0xaa0;			// ParamText()
+static const uint32 windowKind = 108, wVisible = 110, wNextWindow = 144, dItems = 156;
+
+static string handle_text(uint32 handle)
+{
+	const uint32 p = handle ? read_pointer(handle) : 0;
+	if (p == 0)
+		return "";
+	M68kRegisters r;
+	memset(&r, 0, sizeof(r));
+	r.a[0] = handle;
+	Execute68kTrap(0xa025, &r);					// GetHandleSize()
+	const int32 size = r.d[0];
+	if (size <= 0 || size > 1024)
+		return "";
+	return string((const char *)Mac2HostAddr(p), size);
+}
+
+// The text of a dialog, an item on each line
+static string dialog_text(uint32 dialog)
+{
+	string text;
+	const uint32 items = read_pointer(dialog + dItems);
+	uint32 p = items ? read_pointer(items) : 0;
+	if (p == 0)
+		return text;
+	const int count = std::min((int)ReadMacInt16(p) + 1, 64);
+	p += 2;
+	for (int i = 0; i < count; i++) {
+		const int type = ReadMacInt8(p + 12) & 0x7f, length = ReadMacInt8(p + 13);
+		if (type == 8)							// Static text
+			text += handle_text(read_pointer(p)) + "\n";
+		p += 14 + ((length + 1) & ~1);
+	}
+	for (int i = 0; i < 4; i++) {
+		const char mark[] = {'^', (char)('0' + i), 0};
+		const size_t at = text.find(mark);
+		const uint32 handle = at == string::npos ? 0 : read_pointer(DAStrings + i * 4);
+		if (handle) {
+			const string s = handle_text(handle);	// Pascal string
+			text.replace(at, 2, s.empty() ? "" : s.substr(1, (uint8)s[0]));
+		}
+	}
+	return text;
+}
+
+static bool asks_for_disk(const string &text)
+{
+	static const char *const words[] = {"insert", "ins\216r", "legen sie"};	// English, French (MacRoman), German
+	string lower = text;
+	for (size_t i = 0; i < lower.size(); i++)
+		if (lower[i] >= 'A' && lower[i] <= 'Z')
+			lower[i] += 'a' - 'A';
+	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+		if (lower.find(words[i]) != string::npos)
+			return true;
+	return false;
+}
+
+static void check_disk_request(void)
+{
+	static string last, request;
+	static int seen = 0, tries = 0, gone = 0;
+	string text;
+	if (wanted_callback && !known_images.empty()) {
+		uint32 window = read_pointer(WindowList);
+		for (int i = 0; window && ReadMacInt8(window + wVisible) == 0 && i < 64; i++)
+			window = read_pointer(window + wNextWindow);
+		if (window && ReadMacInt16(window + windowKind) == 2)		// dialogKind
+			text = dialog_text(window);
+	}
+	if (text != last) {
+		last = text;
+		seen = 0;
+	}
+	if (text.empty() || !asks_for_disk(text)) {
+		if (++gone == 10)
+			request.clear();
+		return;
+	}
+	gone = 0;
+	if (text != request) {
+		request = text;
+		tries = 0;
+	}
+	// Give programs that find disks by themselves a moment. Then insert the disk, and again as
+	// long as the program asks: the QuarkXPress 3.3 installer ejects the first one right away
+	// and only takes the second. After a few times it's not the disk it wants
+	if (++seen % 3 == 2 && ++tries <= 5)
+		wanted_callback(text, known_images);
 }
 
 void DiskSetEjectFailedCallback(void (*callback)(const char *path, int error))
@@ -788,11 +925,12 @@ bool DiskEjectPending(void)
 // Give up on ejecting if no program asks for events
 static void expire_ejects(void)
 {
-	vector<string> expired;
+	vector<string> expired;						// Without the ones nobody asked for by hand
 	pthread_mutex_lock(&pending_lock);
 	for (size_t i = 0; i < pending_ejects.size(); )
 		if (--pending_ejects[i].seconds < 0) {
-			expired.push_back(pending_ejects[i].path);
+			if (!pending_ejects[i].again)
+				expired.push_back(pending_ejects[i].path);
 			pending_ejects.erase(pending_ejects.begin() + i);
 		} else
 			i++;
@@ -814,8 +952,11 @@ void DiskEjectFilter(void)
 	for (size_t i = 0; i < todo.size(); i++) {
 		const char *path = todo[i].path.c_str();
 		drive_vec::iterator info = find_image(path);
-		if (info == drives.end() || info->status == 0)
+		if (info == drives.end() || info->status == 0) {
+			if (todo[i].again)
+				DiskInsertImage(path, todo[i].read_only);
 			continue;					// It's gone already
+		}
 		int error = noErr;
 		if (is_boot_drive(info->num))
 			error = DISK_EJECT_STARTUP;
@@ -840,7 +981,7 @@ void DiskEjectFilter(void)
 			}
 		}
 		if (error != noErr) {
-			if (eject_failed_callback)
+			if (eject_failed_callback && !todo[i].again)
 				eject_failed_callback(path, error);
 			continue;
 		}
@@ -852,6 +993,8 @@ void DiskEjectFilter(void)
 		}
 		if (info->fh)
 			free_slot(*info);
+		if (todo[i].again)
+			DiskInsertImage(path, todo[i].read_only);
 	}
 	update_mounted_disks();
 }

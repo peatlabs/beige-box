@@ -449,24 +449,179 @@ static void already_mounted(const mounted_disk &disk)
 {
 	NSString *file = [NSString stringWithUTF8String:disk.path.c_str()].lastPathComponent;
 	NSString *path = [NSString stringWithUTF8String:disk.path.c_str()], *name = from_mac_roman(disk.name);
-	const bool can_eject = disk.can_eject;
+	const bool can_eject = disk.can_eject, read_only = is_cd_image(path);
 	dispatch_async(dispatch_get_main_queue(), ^{
 		NSAlert *a = [[NSAlert alloc] init];
 		a.messageText = [NSString stringWithFormat:@"%@ is already in the old Mac", file];
 		a.informativeText = can_eject
-			? [NSString stringWithFormat:@"It\u2019s the disk \u201c%@\u201d on the old Mac\u2019s desktop. Do you want to eject it?", name]
+			? [NSString stringWithFormat:@"It\u2019s the disk \u201c%@\u201d on the old Mac\u2019s desktop. You can eject it, or insert it again if a program is waiting for it.", name]
 			: [NSString stringWithFormat:@"It\u2019s the disk \u201c%@\u201d, which the old Mac started up from.", name];
 		[a addButtonWithTitle:@"OK"];
-		if (can_eject)
+		if (can_eject) {
 			[a addButtonWithTitle:@"Eject"];
+			[a addButtonWithTitle:@"Insert Again"].toolTip = @"For installers that wait for a disk that\u2019s in already";
+		}
 		void (^done)(NSModalResponse) = ^(NSModalResponse r) {
 			if (r == NSAlertSecondButtonReturn)
 				DiskEjectImage(path.fileSystemRepresentation);
+			else if (r == NSAlertThirdButtonReturn)
+				DiskInsertAgain(path.fileSystemRepresentation, read_only);
 		};
 		if (emulator_window && emulator_window.visible && emulator_window.attachedSheet == nil)
 			[a beginSheetModalForWindow:emulator_window completionHandler:done];
 		else
 			done([a runModal]);
+	});
+}
+
+/*
+ *  Pinching and rotating on a trackpad mean nothing to the old Mac, but macOS reports the
+ *  start of such a gesture as scrolling, which can become arrow keys there (and a beep for
+ *  each one). So hold back the start of a trackpad scroll until it's clear what it is, and
+ *  drop it, with its momentum, if it's a pinch.
+ */
+
+static void ignore_pinches(void)
+{
+	static NSMutableArray *held = nil;		// Start of a gesture, not passed on yet (nil = passed on)
+	static unsigned gesture = 0;			// Counts them
+	static bool pinched = false;			// Drop scrolling until the next one starts
+	static NSTimeInterval pinched_at = 0;
+	static bool passing_on = false;
+
+	const NSEventMask pinches = NSEventMaskMagnify | NSEventMaskRotate | NSEventMaskSmartMagnify;
+	[NSEvent addLocalMonitorForEventsMatchingMask:pinches | NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *event) {
+		if (passing_on)
+			return event;
+		if (event.type != NSEventTypeScrollWheel) {
+			pinched = true;
+			pinched_at = event.timestamp;
+			[held release];
+			held = nil;
+			return nil;
+		}
+		if (event.phase == NSEventPhaseNone && event.momentumPhase == NSEventPhaseNone)
+			return event;					// A mouse's wheel
+		if (event.phase & (NSEventPhaseMayBegin | NSEventPhaseBegan)) {
+			// Fingers that go on after a pinch are still pinching
+			pinched = pinched && event.timestamp - pinched_at < 0.25;
+			if (!pinched && held == nil) {
+				held = [[NSMutableArray alloc] init];
+				const unsigned this_one = ++gesture;
+				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+					if (held == nil || gesture != this_one)
+						return;
+					NSArray *events = [held autorelease];
+					held = nil;
+					passing_on = true;
+					for (NSEvent *e in events)
+						[NSApp sendEvent:e];
+					passing_on = false;
+				});
+			}
+		}
+		if (pinched)
+			return nil;
+		if (held) {
+			[held addObject:event];
+			return nil;
+		}
+		return event;
+	}];
+}
+
+// The name of the disk in an image (MacRoman, "" = can't tell)
+static std::string image_volume_name(NSString *path)
+{
+	uint8_t b[84 + 1024 + 64];
+	int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NONBLOCK);
+	if (fd < 0)
+		return "";
+	const ssize_t n = read(fd, b, sizeof(b));
+	close(fd);
+	if (n != (ssize_t)sizeof(b))
+		return "";
+	for (int start : {0, 84}) {		// Raw, or after a Disk Copy 4.2 header
+		const uint8_t *mdb = b + start + 1024;
+		const int sig = mdb[0] << 8 | mdb[1];
+		if ((sig == 0x4244 || sig == 0xd2d7) && mdb[36] > 0 && mdb[36] <= 27)	// HFS, MFS
+			return std::string((const char *)mdb + 37, mdb[36]);
+	}
+	return "";
+}
+
+// Is this disk's name in the text, and not just the start of another ("Disk 1" in "Disk 10")?
+static bool names_disk(const std::string &text, const std::string &name)
+{
+	for (size_t at = text.find(name); !name.empty() && at != std::string::npos; at = text.find(name, at + 1)) {
+		const unsigned char before = at ? text[at - 1] : 0;
+		size_t end = at + name.size();
+		if (isalnum(before) || (end < text.size() && isalnum((unsigned char)text[end])))
+			continue;
+		if (end + 1 < text.size() && text[end] == ' ' && isdigit((unsigned char)text[end + 1]))
+			continue;
+		return true;
+	}
+	return false;
+}
+
+// An installer in the old Mac asks for a disk: put it in, if it's one we've had or if it's
+// in the same folder as one of those
+static void disk_wanted(const std::string &text, const std::vector<known_image> &known)
+{
+	const std::string wanted = text;
+	const std::vector<known_image> images = known;
+	static dispatch_queue_t queue = dispatch_queue_create("beigebox.wanted", DISPATCH_QUEUE_SERIAL);
+	dispatch_async(queue, ^{
+		@autoreleasepool {
+			std::string name;
+			NSString *found = nil;
+			bool had = false, read_only = false;
+			NSMutableOrderedSet *folders = [NSMutableOrderedSet orderedSet];
+			for (size_t i = images.size(); i-- > 0; ) {		// Newest first
+				NSString *path = [NSString stringWithUTF8String:images[i].path.c_str()];
+				if (path == nil)
+					continue;
+				[folders addObject:path.stringByDeletingLastPathComponent];
+				if (names_disk(wanted, images[i].name) && images[i].name.size() > name.size()) {
+					name = images[i].name;
+					found = path;
+					had = true;
+					read_only = images[i].read_only;
+				}
+			}
+			NSSet *types = [NSSet setWithArray:@[@"dsk", @"img", @"image", @"dc42", @"hfv", @"iso", @"toast", @"cdr"]];
+			for (NSString *folder in folders)
+				for (NSString *file in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:folder error:NULL]) {
+					if (![types containsObject:file.pathExtension.lowercaseString])
+						continue;
+					NSString *path = [folder stringByAppendingPathComponent:file];
+					const std::string n = image_volume_name(path);
+					if (n.size() > name.size() && names_disk(wanted, n)) {
+						name = n;
+						found = path;
+						had = false;
+					}
+				}
+			if (found == nil)
+				return;
+			if (had)
+				DiskInsertAgain(found.fileSystemRepresentation, read_only);
+			else {
+				// Converting an image can take longer than the program's next request
+				static NSString *converting = nil;
+				static CFAbsoluteTime since = 0;
+				const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+				if (classify_image(found) != IMAGE_MOUNTABLE) {
+					if ([converting isEqualToString:found] && now - since < 20)
+						return;
+					[converting release];
+					converting = [found copy];
+					since = now;
+				}
+				mount_image(found, false);
+			}
+		}
 	});
 }
 
@@ -1433,8 +1588,10 @@ void BeigeBoxInstallMenu(const char *prefs_path)
 		DiskSetInsertFailedCallback(insert_failed);
 		DiskSetAlreadyMountedCallback(already_mounted);
 		DiskSetEjectFailedCallback(eject_failed);
+		DiskSetWantedCallback(disk_wanted);
 		listen_for_programs();
 		listen_for_images();
+		ignore_pinches();
 		watch_shared_folder();
 
 		NSMenu *main_menu = [NSApp mainMenu];

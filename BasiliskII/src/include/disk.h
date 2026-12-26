@@ -59,6 +59,19 @@ const int DISK_EJECT_NO_ANSWER = 1;		// No program asked for events
 const int DISK_EJECT_STARTUP = 2;		// The old Mac started from it
 extern void DiskEjectImage(const char *path);
 extern void DiskSetEjectFailedCallback(void (*callback)(const char *path, int error));
+// Insert an image as if by hand, for a program that waits for it: if it's in a drive already,
+// it's ejected first, because many installers only notice disks that are being inserted
+extern void DiskInsertAgain(const char *path, bool read_only);
+
+// A dialog in the old Mac asks to insert a disk: its text (MacRoman), and the images that were
+// in a drive since Beige Box started. Called on the old Mac's thread, once for each request
+struct known_image {
+	std::string name;		// Volume name (MacRoman)
+	std::string path;
+	bool read_only;
+};
+extern void DiskSetWantedCallback(void (*callback)(const std::string &text, const std::vector<known_image> &known));
+
 extern bool DiskEjectPending(void);
 extern void DiskEjectFilter(void);		// Called by our GetNextEvent filter
 
