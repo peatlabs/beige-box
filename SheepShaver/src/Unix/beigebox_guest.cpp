@@ -1,5 +1,5 @@
 /*
- *  beigebox_guest.cpp - Beige Box inside a Power Mac: alert volume, screen size, Coherence
+ *  beigebox_guest.cpp - Beige Box inside a Power Mac: alert volume, screen size, Coherence, scrolling
  *
  *  The same as Basilisk II's video.cpp and slot_rom.cpp do, where it's explained. The
  *  old Mac calls our GetNextEvent filter through its 68K emulator, so 68K code will do.
@@ -18,6 +18,8 @@
 #include "thunks.h"
 #include "video.h"
 #include "disk.h"
+#include "scroll_wheel.h"
+#include "slot_rom.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -133,6 +135,61 @@ static const uint16 alert_volume_code[] = {
 	0x4e75						// done: rts
 };
 
+// Scrolling with the host's wheel or trackpad (see scroll_wheel.cpp). In place of
+// TrackControl() while we click a scroll bar's arrow
+static const uint16 track_control_code[] = {
+	M68K_EMUL_OP_BEIGEBOX_TRACK, //                    d0 = times to call a0 (0 = go on to it), d1 = part
+	0x4a40,						// tst.w d0
+	0x6602,						// bne.s +2
+	0x4ed0,						// jmp (a0)             the old TrackControl
+	0x48e7, 0x1830,				// movem.l d3-d4/a2-a3,-(sp)
+	0x3600,						// move.w d0,d3
+	0x3801,						// move.w d1,d4
+	0x2448,						// movea.l a0,a2        actionProc
+	0x266f, 0x001c,				// movea.l 28(sp),a3    theControl
+	0x200a,						// move.l a2,d0
+	0x670a,						// beq.s done
+	0x2f0b,						// loop: move.l a3,-(sp)
+	0x3f04,						// move.w d4,-(sp)
+	0x4e92,						// jsr (a2)
+	0x5343,						// subq.w #1,d3
+	0x66f6,						// bne.s loop
+	0x3f44, 0x0020,				// done: move.w d4,32(sp)  result
+	0x4cdf, 0x0c18,				// movem.l (sp)+,d3-d4/a2-a3
+	0x205f,						// movea.l (sp)+,a0     return address
+	0x4fef, 0x000c,				// lea 12(sp),sp        drop the parameters
+	0x4ed0						// jmp (a0)
+};
+
+// In place of GetMouse(), at the same time
+static const uint16 get_mouse_code[] = {
+	M68K_EMUL_OP_BEIGEBOX_MOUSE, //                    d0 = 0: go on to a0
+	0x4a40,						// tst.w d0
+	0x6602,						// bne.s +2
+	0x4ed0,						// jmp (a0)             the old GetMouse
+	0x205f,						// movea.l (sp)+,a0     return address
+	0x588f,						// addq.l #4,sp         drop the parameter
+	0x4ed0						// jmp (a0)
+};
+
+// a2 = ControlHandle, a3 = its window, d3 = point; returns d3 = part code
+static const uint16 test_control_code[] = {
+	0x598f,						// subq.l #4,sp
+	0x204f,						// movea.l sp,a0
+	0x2f08,						// move.l a0,-(sp)
+	0xa874,						// _GetPort
+	0x2f0b,						// move.l a3,-(sp)
+	0xa873,						// _SetPort
+	0x558f,						// subq.l #2,sp         result
+	0x2f0a,						// move.l a2,-(sp)
+	0x2f03,						// move.l d3,-(sp)
+	0xa966,						// _TestControl
+	0x361f,						// move.w (sp)+,d3
+	0xa873,						// _SetPort             (the one from before)
+	0x4e75						// rts
+};
+
+uint32 SlotROMTrackControl = 0, SlotROMGetMouse = 0, SlotROMTestControlProc = 0;	// Not in a slot ROM here
 static uint32 filter_proc = 0, resize_proc, new_desk_proc, copy_desk_proc, set_desk_proc, alert_volume_proc;
 
 template <size_t N> static uint32 make_proc(const uint16 (&code)[N])
@@ -175,7 +232,11 @@ void VideoGuestReset(void)
 	installed = false;
 	key_pattern = normal_pattern = 0;
 	alert_volume_set = false;
+	ScrollReset();
 	if (filter_proc == 0) {
+		SlotROMTrackControl = make_proc(track_control_code);
+		SlotROMGetMouse = make_proc(get_mouse_code);
+		SlotROMTestControlProc = make_proc(test_control_code);
 		resize_proc = make_proc(resize_code);
 		new_desk_proc = make_proc(new_desk_code);
 		copy_desk_proc = make_proc(copy_desk_code);
@@ -236,7 +297,8 @@ static void change_desktop(M68kRegisters *r, int desktop)
 void VideoResizeTick(void)
 {
 	calls = 0;
-	if (filter_proc == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !DiskEjectPending()))
+	ScrollTick();
+	if (filter_proc == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending()))
 		return;
 	if (installed && ++quiet_ticks < 120)
 		return;
@@ -263,6 +325,7 @@ void VideoGNEFilter(M68kRegisters *r)
 
 	if (alert_volume_pending())
 		set_alert_volume(r);
+	ScrollGNEFilter(r);
 	DiskEjectFilter();
 
 	// Change the desktop first: switching the size then redraws everything

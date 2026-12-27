@@ -91,6 +91,25 @@ program sets, including MIDI's 31,250 baud.
 - No JIT on Apple Silicon, so the emulated CPU runs in the interpreter. It is still
   fast enough for MIDI work.
 
+## Download
+
+Test builds are on the [Releases page](https://github.com/peatlabs/beige-box/releases).
+**Beige Box is still in progress:** expect rough edges, and keep copies of disk images you
+care about. The builds run on macOS 11 and later, on Apple Silicon and Intel Macs, but have
+only been tested on Apple Silicon with macOS 26.
+
+They aren't signed with an Apple developer ID or checked by Apple, so macOS blocks the app
+the first time:
+
+1. Open the disk image and drag Beige Box to Applications.
+2. Open Beige Box. macOS says that it can't check it; click **Done**.
+3. Go to **System Settings > Privacy & Security**, scroll down to the message about Beige
+   Box and click **Open Anyway**. On macOS 14 and earlier, you can Control-click the app and
+   choose **Open** instead.
+
+You only do this once for each version. If you'd rather not, build it yourself (see
+*Building*).
+
 ## What you need
 
 Beige Box does not include any Apple software. You need:
@@ -230,8 +249,8 @@ Mac OS 9.1 and later, and Mac OS X, don't either.
   **Appearance** control panel under **Desktop** (patterns are fine). Resizing the window
   resizes the old Mac's screen, too.
 - These only work on a 68K Mac: OS X windows, menus that stay open (Mac OS 8 and later do
-  that themselves), scrolling by scroll bar, Mac apps for old programs, keeping older
-  programs below 16 MB, and opening a disk image by double-clicking it inside the old Mac.
+  that themselves), Mac apps for old programs, keeping older programs below 16 MB, and
+  opening a disk image by double-clicking it inside the old Mac.
 - The shared folder, mounting disk images while it runs, the disk browser and
   snapshots are the same as on a 68K Mac.
 - There's no JIT, so PowerPC programs run in the interpreter.
@@ -416,7 +435,8 @@ proxy for old browsers**. Its HTML rules and character table follow
 - **Scrolling:** a wheel or trackpad moves the scroll bars of the active window, up,
   down and sideways, when the pointer is over it. Old programs don't know about
   scroll wheels, so they are told that a scroll bar's arrow was clicked. Works in the
-  Finder, SimpleText, Open dialogs, Deluxe Music and iCab. If a program doesn't
+  Finder, SimpleText, Open dialogs, Deluxe Music and iCab, and on a Power Mac also in
+  QuarkXPress 3.3 and Internet Explorer 4.5. If a program doesn't
   respond, choose arrow keys or Page Up and Page Down under **Scroll wheel** in the
   machine's settings (or turn it off). Pinching and rotating on a trackpad do nothing.
 - **Clock:** the old Mac's clock follows this Mac's, and at startup it gets this

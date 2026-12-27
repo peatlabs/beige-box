@@ -46,6 +46,9 @@
 #include "user_strings.h"
 #include "emul_op.h"
 #include "thunks.h"
+#ifdef HAVE_FRAMEWORK_COREMIDI
+#include "scroll_wheel.h"
+#endif
 
 #define DEBUG 0
 #include "debug.h"
@@ -509,6 +512,14 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 #ifdef HAVE_FRAMEWORK_COREMIDI
 		case OP_BEIGEBOX_GNE:		// Beige Box: GetNextEvent filter
 			VideoGNEFilter(r);
+			break;
+
+		case OP_BEIGEBOX_TRACK:		// Beige Box: TrackControl() (scrolling)
+			ScrollTrackControl(r);
+			break;
+
+		case OP_BEIGEBOX_MOUSE:		// Beige Box: GetMouse() (scrolling)
+			ScrollGetMouse(r);
 			break;
 #endif
 

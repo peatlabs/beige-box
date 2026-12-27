@@ -33,6 +33,10 @@
  *   3. That TrackControl() calls the program's scrolling routine as many times as
  *      there are lines to scroll, instead of following the mouse. GetMouse() says
  *      the pointer is on the arrow: Open dialogs go by that, not by the event.
+ *
+ *  Power Macs (SheepShaver) use this too, with the same 68K routines (see
+ *  beigebox_guest.cpp). PowerPC programs' calls go through the trap table as well, and
+ *  the Mixed Mode Manager switches to 68K code and back, also for their scrolling routine.
  */
 
 #include <algorithm>
@@ -78,6 +82,7 @@ static struct {
 	bool sure;			// We know where the scroll bar is on the screen
 	uint32 window;
 	int corner_v, corner_h;	// The window's corner (global)
+	bool followed;		// The program asked where the pointer is, on the scroll bar
 } click;
 
 /*
@@ -220,6 +225,17 @@ static int find_known(uint32 control, const mac_rect &bar)
 		if (known[i].control == control && same_rect(known[i].bar, bar))
 			return i;
 	return -1;
+}
+
+// The program told us where the scroll bar of our click is (origin: of its coordinates)
+static void remember(const mac_rect &bar, int origin_v, int origin_h)
+{
+	known[next_known].window = click.window;
+	known[next_known].control = click.control;
+	known[next_known].bar = bar;
+	known[next_known].v = origin_v - click.corner_v;
+	known[next_known].h = origin_h - click.corner_h;
+	next_known = (next_known + 1) & 7;
 }
 
 // Set up the click at this point (global), if that would reach the window
@@ -393,7 +409,11 @@ static void click_missed(void)
 	std::atomic<int> &waiting = click.vertical ? waiting_v : waiting_h;
 	const uint32 p = ReadMacInt32(click.control);
 	const int k = p ? find_known(click.control, read_rect(p + 8)) : -1;
-	if (k >= 0)
+	if (click.followed) {
+		misses = 0;
+		if (waiting != 0)
+			waiting += waiting > 0 ? -1 : 1;	// It has its own way to follow the mouse, and scrolled once
+	} else if (k >= 0)
 		known[k].control = 0;		// It isn't there any more
 	else if (!click.sure)
 		misses++;
@@ -443,6 +463,7 @@ void ScrollGNEFilter(const M68kRegisters *r)
 	WriteMacInt32(q.a[0] + 16, click.where);	// evtQWhere
 	WriteMacInt16(q.a[0] + 20, 0);				// evtQModifiers
 	click.posted = true;
+	click.followed = false;
 	click.age = 0;
 }
 
@@ -461,20 +482,13 @@ void ScrollTrackControl(M68kRegisters *r)
 	const uint32 control = ReadMacInt32(r->a[7] + 12);
 	if (click.control == 0 || control != click.control)
 		return;
-	click.control = 0;
 	misses = 0;
 
 	// Now we know where the scroll bar really is
 	const int start_v = (int16)ReadMacInt16(r->a[7] + 8), start_h = (int16)ReadMacInt16(r->a[7] + 10);
 	const mac_rect bar = read_rect(ReadMacInt32(control) + 8);
-	if (!click.sure && in_rect(bar, start_v, start_h)) {
-		known[next_known].window = click.window;
-		known[next_known].control = control;
-		known[next_known].bar = bar;
-		known[next_known].v = (int16)(click.where >> 16) - start_v - click.corner_v;
-		known[next_known].h = (int16)click.where - start_h - click.corner_h;
-		next_known = (next_known + 1) & 7;
-	}
+	if (!click.sure && in_rect(bar, start_v, start_h))
+		remember(bar, (int16)(click.where >> 16) - start_v, (int16)click.where - start_h);
 
 	std::atomic<int> &waiting = click.vertical ? waiting_v : waiting_h;
 	const int left = waiting, sign = left < 0 ? -1 : 1;
@@ -490,6 +504,7 @@ void ScrollTrackControl(M68kRegisters *r)
 	r->d[0] = lines;
 	r->d[1] = click.part;
 	r->a[0] = action;
+	click.control = 0;
 }
 
 
@@ -507,6 +522,21 @@ void ScrollGetMouse(M68kRegisters *r)
 		return;
 	int origin_v, origin_h;
 	window_origin(port, origin_v, origin_h);
+#ifdef SHEEPSHAVER
+	// Internet Explorer never calls TrackControl(): it looks where the pointer is. That
+	// tells where the scroll bar really is, so send a click that missed the arrow there.
+	const uint32 p = click.control && port == click.window ? ReadMacInt32(click.control) : 0;
+	if (p && !click.followed) {
+		const mac_rect bar = read_rect(p + 8);
+		if (in_rect(bar, (int16)(click.where >> 16) - origin_v, (int16)click.where - origin_h)) {
+			click.followed = true;
+			if (!click.sure) {
+				remember(bar, origin_v, origin_h);
+				aim_at_arrow(r, port, bar, origin_v, origin_h);
+			}
+		}
+	}
+#endif
 	const uint32 result = ReadMacInt32(r->a[7] + 4);
 	WriteMacInt16(result, (int16)(click.where >> 16) - origin_v);
 	WriteMacInt16(result + 2, (int16)click.where - origin_h);

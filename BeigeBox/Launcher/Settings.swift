@@ -365,8 +365,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         for r in rows68K { r.isHidden = isPowerPC }
         for (i, mb) in ramSizes.enumerated() { ramPopup.item(at: i)?.isHidden = isPowerPC ? mb < 32 : mb > 256 }
         if ramPopup.selectedItem?.isHidden == true { ramPopup.selectItem(at: ramSizes.firstIndex(of: isPowerPC ? 128 : 64)!) }
-        wheelPopup.item(at: 0)?.isHidden = isPowerPC            // That's done with 68K code
-        if isPowerPC, wheelPopup.indexOfSelectedItem == 0 { wheelPopup.selectItem(at: 1) }
         limitsNote.stringValue = isPowerPC
             ? "\(ROMInfo(path: rom)?.systems ?? "System 7.6 to Mac OS 9.0.4"). OS X windows, old menus in the Mac\u{2019}s menu bar and Mac apps for old programs only work with a 68K Mac."
             : "System 7.0 to Mac OS 8.1. For programs that need a PowerPC processor, use a Power Mac\u{2019}s ROM (in a machine of its own)."

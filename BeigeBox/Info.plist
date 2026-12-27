@@ -10,6 +10,8 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleVersion</key><string>1</string>
+<!-- Shown in the About window -->
+<key>NSHumanReadableCopyright</key><string>In-progress test build. Free software, GNU GPL version 2.</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <!-- The web proxy also opens sites that have no secure version -->

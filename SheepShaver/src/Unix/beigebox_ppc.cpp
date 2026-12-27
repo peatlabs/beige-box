@@ -3,8 +3,8 @@
  *
  *  Beige Box shares its host side (menus, disk images, shared folder, MIDI, printing)
  *  with Basilisk II. Some of its guest side is in beigebox_guest.cpp. The rest (the
- *  OS X look, menus that stay open, scrolling with the wheel, Coherence's drive icons)
- *  and the emulated serial chip don't exist here; these stand in for them.
+ *  OS X look, menus that stay open, Coherence's drive icons) and the emulated serial
+ *  chip don't exist here; these stand in for them.
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -25,7 +25,6 @@
 #include "modern_look.h"
 #include "scc.h"
 #include "sticky_menus.h"
-#include "scroll_wheel.h"
 
 // The serial chip: programs reach the ports through the old Mac's serial driver only
 void SCCPortChanged(int) {}
@@ -69,5 +68,3 @@ void StickyMenusMouseUp(void) { ADBMouseUp(0); }
 bool StickyMenusMouseMoved(int, int) { return false; }
 bool StickyMenusCancel(void) { return false; }
 void StickyMenusTick(void) {}
-void ScrollPointer(int, int) {}
-void ScrollWheel(int, int) {}
