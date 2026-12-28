@@ -264,14 +264,29 @@ bool CoreCanZoom(void)
 	return zoom_in_key != 0;
 }
 
+// Photoshop's zoom keys also resize the window, unless Option is held
+static bool zoom_resizes_window(void)
+{
+	const uint32 CurApName = 0x910;
+	std::string name;
+	for (int i = 1, n = ReadMacInt8(CurApName); i <= n && i < 32; i++)
+		name += (char)ReadMacInt8(CurApName + i);
+	return name.find("Photoshop") != std::string::npos;
+}
+
 void CoreZoom(bool in)
 {
-	const int key = in ? zoom_in_key : zoom_out_key, command = 0x37;
+	const int key = in ? zoom_in_key : zoom_out_key, command = 0x37, option = 0x3a;
 	if (key == 0)
 		return;
+	const bool hold_option = zoom_resizes_window();
 	ADBKeyDown(command);
+	if (hold_option)
+		ADBKeyDown(option);
 	ADBKeyDown(key);
 	ADBKeyUp(key);
+	if (hold_option)
+		ADBKeyUp(option);
 	ADBKeyUp(command);
 }
 

@@ -31,7 +31,8 @@ choose them on the start screen, which copies them there.
 With two fingers on the screen or on a trackpad:
 
 - If the program in front has commands to zoom in and out with the keys + and - in its menus, as
-  Photoshop does, pinching presses those keys.
+  Photoshop does, pinching presses those keys. In Photoshop it holds Option, too, which keeps the
+  window at its size.
 - In other programs, the iPad magnifies the old Mac's screen. Two fingers then move it instead of
   scrolling. Pinch until all of it is there again to go back.
 
