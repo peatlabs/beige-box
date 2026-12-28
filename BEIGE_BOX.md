@@ -248,8 +248,9 @@ Mac OS 9.1 and later, and Mac OS X, don't either.
   menu bar. A desktop *picture* on Mac OS 8.5 and later stays in view: remove it first, in the
   **Appearance** control panel under **Desktop** (patterns are fine). Resizing the window
   resizes the old Mac's screen, too.
-- These only work on a 68K Mac: OS X windows, menus that stay open (Mac OS 8 and later do
-  that themselves), Mac apps for old programs, keeping older programs below 16 MB, and
+- **OS X windows** work in Mac OS 8.5 and later, with a theme (see "A modern look").
+- These only work on a 68K Mac: menus that stay open (Mac OS 8 and later do that
+  themselves), Mac apps for old programs, keeping older programs below 16 MB, and
   opening a disk image by double-clicking it inside the old Mac.
 - The shared folder, mounting disk images while it runs, the disk browser and
   snapshots are the same as on a 68K Mac.
@@ -604,6 +605,27 @@ Beige Box draws these in place of the system's own code (WDEF 0 and 124, CDEF 0,
 MDEF 0, MBDF 0), which still decides where things are and what a click does, so programs
 notice nothing. Anything a theme program like Kaleidoscope draws is left alone. Tested in
 7.6.1 with the Finder, SimpleText, Find File, control panels and Deluxe Music 2.5.
+
+**On a Power Mac with Mac OS 8.5 or later** the look is a theme that the old Mac draws with
+itself. **View > Add OS X Windows to the Old Mac** puts it in
+`System Folder:Appearance:Theme Files`. Then choose it there:
+
+1. Open the **Appearance** control panel and click the **Appearance** tab.
+2. Choose **Beige Box** from the Appearance pop-up menu.
+
+It stays after a restart, in Coherence or not. To go back, choose **Apple platinum**. Choose
+the command again after updating Beige Box to get a newer version of the theme; it only
+replaces its own file. Tested in Mac OS 8.6 with the Finder, control panels, SimpleText, Open
+and Save dialogs, copying files and the floating Applications window. Mac OS 8.5 and 9
+should work but haven't been tried, and 8.1 and earlier can't do it.
+
+If the old Mac ever has trouble with the theme, shut it down and delete `Mac OS Preferences`
+in `System Folder/Preferences` with the launcher's disk browser. It then starts with Apple
+platinum again.
+
+`python3 BeigeBox/Theme/make_appearance.py <output.rsrc>` makes the theme, which is the
+resource fork of that file (needs Pillow). Apple never published how these themes work; the
+Mac Themes Project (macthemes.sourceforge.net) worked it out.
 
 **Kaleidoscope** is another way, with many themes. Kaleidoscope 2.3.1 is a shareware
 control panel that redraws the windows, menus and buttons of the old Mac. It isn't

@@ -45,6 +45,9 @@
 #include "midi_coremidi.h"
 #include "../Unix/midi_monitor.h"
 #include "../Unix/serial_link.h"
+#ifdef SHEEPSHAVER
+#include "appearance_theme.h"
+#endif
 
 static NSString *prefs_file = nil;
 static NSMenuItem *settings_item = nil;
@@ -686,6 +689,37 @@ void BeigeBoxLookTick(bool coherence)
 }
 
 
+#ifdef SHEEPSHAVER
+// In Mac OS 8.5 to 9 the look is a theme, which the user chooses there
+static void theme_done(int result)
+{
+	@autoreleasepool {
+		NSString *how = @"To use it, open the Appearance control panel in the old Mac (Apple menu \u203a Control Panels), "
+			"click the Appearance tab, and choose Beige Box from the Appearance pop-up menu. "
+			"To go back, choose Apple platinum there.";
+		if (result == THEME_ADDED)
+			show_alert(@"The OS X theme is in the old Mac", how);
+		else if (result == THEME_THERE)
+			show_alert(@"The old Mac already has the OS X theme", how);
+		else if (result == THEME_OLD_SYSTEM)
+			show_alert(@"This needs Mac OS 8.5 or later", @"Earlier versions can\u2019t draw their windows with a theme like this one.");
+		else if (result == THEME_NAME_TAKEN)
+			show_alert(@"The theme wasn\u2019t added", @"The old Mac has another file named Beige Box in System Folder \u203a Appearance \u203a Theme Files. "
+				"Rename that file or move it somewhere else, then try again.");
+		else if (result == THEME_NO_ANSWER)
+			show_alert(@"The old Mac didn\u2019t answer", @"Try again when it has started up, no menu or dialog is open, and no program is busy.");
+		else if (result == -47 || result == -49 || result == -54)	// fBsyErr, opWrErr, permErr
+			show_alert(@"The theme is in use", @"The old Mac has an earlier version of it, which can\u2019t be replaced while it\u2019s in use. "
+				"Choose Apple platinum in the Appearance control panel, then try again.");
+		else if (result == -34)		// dskFulErr
+			show_alert(@"The old Mac\u2019s disk is full", @"The theme needs 250K on the startup disk.");
+		else
+			show_alert(@"The theme wasn\u2019t added", [NSString stringWithFormat:@"The old Mac couldn\u2019t save it (error %d).", result]);
+	}
+}
+#endif
+
+
 /*
  *  The old program's menus in the host's menu bar, in Coherence (see host_menus.cpp)
  *
@@ -903,6 +937,9 @@ void BeigeBoxMenusTick(bool coherence)
 - (void)toggleCoherence:(id)sender;
 - (void)toggleDriveIcons:(id)sender;
 - (void)chooseLook:(NSMenuItem *)sender;
+#ifdef SHEEPSHAVER
+- (void)addTheme:(id)sender;
+#endif
 - (void)toggleMenusStayOpen:(id)sender;
 - (void)toggleHostMenus:(id)sender;
 - (void)panic:(id)sender;
@@ -1058,6 +1095,18 @@ void BeigeBoxMenusTick(bool coherence)
 {
 	DriveIconsSetEnabled(!DriveIconsEnabled());
 }
+
+#ifdef SHEEPSHAVER
+- (void)addTheme:(id)sender
+{
+	NSData *theme = [NSData dataWithContentsOfFile:bundle_resource(@"Beige Box.rsrc")];
+	if (theme.length == 0) {
+		show_alert(@"The theme is missing", @"This copy of Beige Box is incomplete.");
+		return;
+	}
+	AppearanceThemeInstall(std::string((const char *)theme.bytes, theme.length), theme_done);
+}
+#endif
 
 - (void)chooseLook:(NSMenuItem *)sender
 {
@@ -1669,6 +1718,8 @@ void BeigeBoxInstallMenu(const char *prefs_path)
 			look_item.submenu = look;
 			[view addItem:look_item];
 			add_item(view, @"Menus Stay Open After a Click", @selector(toggleMenusStayOpen:), @"");
+#else
+			add_item(view, @"Add OS X Windows to the Old Mac", @selector(addTheme:), @"");
 #endif
 			top = [[NSMenuItem alloc] initWithTitle:@"View" action:nil keyEquivalent:@""];
 			top.submenu = view;

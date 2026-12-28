@@ -60,7 +60,7 @@ void GuestFileOpen(const std::vector<std::string> &path)
 // Printed files have the names the old Mac gave them
 bool GuestIsPrinting(std::string &, std::string &) { return false; }
 
-// The old Mac's windows and menus
+// The old Mac's windows and menus. The OS X look is a theme here (see appearance_theme.cpp)
 void ModernLookSet(bool) {}
 void StickyMenusSet(bool) {}
 void StickyMenusMouseDown(void) { ADBMouseDown(0); }	// The left button comes through here

@@ -20,6 +20,7 @@
 #include "disk.h"
 #include "scroll_wheel.h"
 #include "slot_rom.h"
+#include "appearance_theme.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -233,6 +234,7 @@ void VideoGuestReset(void)
 	key_pattern = normal_pattern = 0;
 	alert_volume_set = false;
 	ScrollReset();
+	AppearanceThemeReset();
 	if (filter_proc == 0) {
 		SlotROMTrackControl = make_proc(track_control_code);
 		SlotROMGetMouse = make_proc(get_mouse_code);
@@ -298,7 +300,8 @@ void VideoResizeTick(void)
 {
 	calls = 0;
 	ScrollTick();
-	if (filter_proc == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending()))
+	AppearanceThemeTick();
+	if (filter_proc == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending() && !AppearanceThemePending()))
 		return;
 	if (installed && ++quiet_ticks < 120)
 		return;
@@ -327,6 +330,7 @@ void VideoGNEFilter(M68kRegisters *r)
 		set_alert_volume(r);
 	ScrollGNEFilter(r);
 	DiskEjectFilter();
+	AppearanceThemeFilter();
 
 	// Change the desktop first: switching the size then redraws everything
 	const int desktop = pending_desktop;

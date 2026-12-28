@@ -31,6 +31,7 @@ cp "$PPC_BIN" "$APP/Contents/MacOS/SheepShaver"
 clang -Os -Wall $CFLAGS_ARCH -o "$APP/Contents/MacOS/beigebox" "$ROOT/BeigeBox/Starter/main.c" -framework CoreFoundation
 cp "$ROOT/BeigeBox/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/BeigeBox/prefs.template" "$APP/Contents/Resources/prefs.template"
+cp "$ROOT/BeigeBox/Theme/Beige Box.rsrc" "$APP/Contents/Resources/Beige Box.rsrc"
 cp "$ROOT/BeigeBox/Icon/Assets.car" "$ROOT/BeigeBox/Icon/AppIcon.icns" "$APP/Contents/Resources/"
 # LIBS=<folder from release_libs.sh>: carry the libraries, so the app doesn't need Homebrew's
 if [ -n "$LIBS" ]; then
