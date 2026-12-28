@@ -38,6 +38,9 @@
 #endif
 
 #include "rom_patches.h"
+#ifdef BEIGEBOX_TABLET
+#include "tablet.h"
+#endif
 #include "modern_look.h"
 #include "sticky_menus.h"
 #include "host_menus.h"
@@ -760,6 +763,10 @@ void InstallDrivers(uint32 pb)
 		r.a[0] = pb;
 		Execute68kTrap(0xa000, &r);		// Open()
 	}
+
+#ifdef BEIGEBOX_TABLET
+	TabletInstall(pb);
+#endif
 
 	// Before programs get their own trap tables
 	ModernLookInstall();

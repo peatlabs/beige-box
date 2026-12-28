@@ -33,6 +33,9 @@
 #include "prefs.h"
 #include "video.h"
 #include "adb.h"
+#ifdef BEIGEBOX_TABLET
+#include "tablet.h"
+#endif
 
 #ifdef POWERPC_ROM
 #include "thunks.h"
@@ -346,6 +349,9 @@ void ADBInterrupt(void)
 	if (!adb_base || adb_base == 0xffffffff)
 		return;
 	uint32 tmp_data = adb_base + 0x163;	// Temporary storage for faked ADB data
+#ifdef BEIGEBOX_TABLET
+	const bool pen = TabletInterrupt();
+#endif
 
 	// Get mouse state
 	B2_lock_mutex(mouse_lock);
@@ -417,6 +423,12 @@ void ADBInterrupt(void)
 			WriteMacInt16(0x82e, mx);
 			WriteMacInt16(0x82c, my);
 			WriteMacInt8(0x8ce, ReadMacInt8(0x8cf));	// CrsrCouple -> CrsrNew
+#ifdef BEIGEBOX_TABLET
+			// Not only at the next tick: for smooth lines that start in the right place
+			const uint32 cursor_task = ReadMacInt32(0x8ee);
+			if (pen && cursor_task && ReadMacInt8(0x8cd) == 0)	// CrsrBusy
+				Execute68k(cursor_task, &r);
+#endif
 #endif
 			old_mouse_x = mx;
 			old_mouse_y = my;

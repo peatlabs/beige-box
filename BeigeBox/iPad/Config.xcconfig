@@ -1,0 +1,30 @@
+// Settings for the whole app. Your own signing team goes into Signing.xcconfig, which Git
+// ignores:  DEVELOPMENT_TEAM = XXXXXXXXXX
+#include? "Signing.xcconfig"
+
+PRODUCT_NAME = Beige Box
+PRODUCT_BUNDLE_IDENTIFIER = io.github.peatlabs.beigebox.ipad
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+TARGETED_DEVICE_FAMILY = 2
+ARCHS = arm64
+INFOPLIST_FILE = Info.plist
+CODE_SIGN_STYLE = Automatic
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+
+BB_SRC = $(SRCROOT)/../../BasiliskII/src
+ALWAYS_SEARCH_USER_PATHS = NO
+USE_HEADERMAP = NO
+HEADER_SEARCH_PATHS = "$(BB_SRC)/iOS" "$(BB_SRC)/include" "$(BB_SRC)/Unix" "$(BB_SRC)/CrossPlatform" "$(BB_SRC)/uae_cpu" "$(BB_SRC)/MacOSX" "$(BB_SRC)/slirp" "$(SRCROOT)/build/generated" "$(SRCROOT)/build/$(PLATFORM_NAME)/include"
+LIBRARY_SEARCH_PATHS = "$(SRCROOT)/build/$(PLATFORM_NAME)/lib"
+OTHER_LDFLAGS = -lmpfr -lgmp
+GCC_PREPROCESSOR_DEFINITIONS = HAVE_CONFIG_H=1 OS_darwin=1 DIRECT_ADDRESSING=1 FPU_MPFR=1 _REENTRANT=1 _THREAD_SAFE=1
+CLANG_CXX_LANGUAGE_STANDARD = gnu++17
+CLANG_ENABLE_OBJC_ARC = YES
+CLANG_ENABLE_MODULES = NO
+GCC_C_LANGUAGE_STANDARD = gnu99
+// The emulator needs these to be right, not only to be fast. Without optimization it's too slow to use
+GCC_OPTIMIZATION_LEVEL = 2
+OTHER_CFLAGS = -fwrapv -fno-strict-aliasing
+GCC_WARN_INHIBIT_ALL_WARNINGS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = NO

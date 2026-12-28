@@ -1,0 +1,47 @@
+# The iPad app's Xcode project. prepare.sh makes it with XcodeGen
+name: Beige Box
+options:
+  bundleIdPrefix: io.github.peatlabs
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+targets:
+  Beige Box:
+    type: application
+    platform: iOS
+    settings:
+      INFOPLIST_FILE: Info.plist      # Or XcodeGen takes one it finds among the sources
+    sources:
+      - path: App
+      - path: ../Icon/AppIcon.icon
+      - path: build/generated
+        includes: ["cpuemu?.cpp", "cpustbl.cpp", "cpudefs.cpp", "mach_exc_server.c", "mach_exc_user.c"]
+      - path: ../../BasiliskII/src/iOS
+      - path: ../../BasiliskII/src
+        includes: ["*.cpp"]
+        excludes: ["bincue.cpp"]
+      - path: ../../BasiliskII/src/uae_cpu
+        includes: [basilisk_glue.cpp, memory.cpp, newcpu.cpp, readcpu.cpp, fpu/fpu_mpfr.cpp]
+      - path: ../../BasiliskII/src/Unix
+        includes: [timer_unix.cpp, xpram_unix.cpp, prefs_unix.cpp, user_strings_unix.cpp, serial_unix.cpp,
+          midi_monitor.cpp, ether_unix.cpp, disk_sparsebundle.cpp, tinyxml2.cpp]
+      - path: ../../BasiliskII/src/MacOSX
+        includes: [midi_coremidi.cpp, extfs_macosx.cpp]
+      - path: ../../BasiliskII/src/CrossPlatform
+        includes: [vm_alloc.cpp, sigsegv.cpp]
+      - path: ../../BasiliskII/src/dummy
+        includes: [scsi_dummy.cpp, clip_dummy.cpp, prefs_editor_dummy.cpp]
+      - path: ../../BasiliskII/src/slirp
+        includes: ["*.c"]
+    dependencies:
+      - sdk: UIKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMIDI.framework
+      - sdk: AudioToolbox.framework
+      - sdk: AVFAudio.framework
+      - sdk: GameController.framework
+      - sdk: UniformTypeIdentifiers.framework
