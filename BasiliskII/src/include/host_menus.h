@@ -49,6 +49,7 @@ extern const host_menu *HostMenuWithID(int id);		// Submenus too; NULL if there'
 extern int HostMenusChanges(void);
 
 extern void HostMenusSet(bool on);
+extern bool HostMenusWanted(void);
 extern void HostMenusRefresh(void);					// Let the program bring its menus up to date
 extern void HostMenusChoose(int id, int item);		// Items count from 1
 extern void HostMenusTick(void);					// 60 times a second

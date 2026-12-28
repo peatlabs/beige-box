@@ -18,6 +18,10 @@
 #include "main.h"
 #include "adb.h"
 #include "tablet.h"
+#include "host_menus.h"
+#include "macos_util.h"
+#include <atomic>
+#include <string>
 #include "prefs.h"
 #include "user_strings.h"
 #include "video.h"
@@ -199,8 +203,81 @@ void VideoExit(void) {}
 void VideoQuitFullScreen(void) {}
 void VideoRefresh(void) {}
 
+/*
+ *  Commands to zoom in and out in the menus of the program in front: two items in the same menu,
+ *  with the keys + (or =) and -, and a name that sounds like it. In other programs, those keys
+ *  may do anything
+ */
+
+static std::atomic<int> zoom_in_key(0), zoom_out_key(0);	// Key codes, 0 = none
+
+static bool sounds_like_zoom(const std::string &text)
+{
+	std::string s;
+	for (char c : text)
+		s += c >= 'A' && c <= 'Z' ? c + 32 : c;
+	for (const char *word : {"zoom", "magnif", "enlarge", "reduce", "larger", "smaller"})
+		if (s.find(word) != std::string::npos)
+			return true;
+	return false;
+}
+
+static void look_for_zoom(void)
+{
+	static int seen = -1;
+	if (!HasMacStarted())
+		return;
+	HostMenusSet(true);				// Reads the menus. It's off after a restart
+	HostMenusTick();
+	if (seen == HostMenusChanges())
+		return;
+	seen = HostMenusChanges();
+	int in = 0, out = 0;
+	for (const host_menu &top : HostMenus()) {
+		std::vector<const host_menu *> list = {&top};
+		for (const host_menu_item &t : top.items)
+			if (t.submenu)
+				if (const host_menu *sub = HostMenuWithID(t.submenu))
+					list.push_back(sub);
+		for (const host_menu *m : list) {
+			int i = 0, o = 0;
+			for (const host_menu_item &t : m->items) {
+				if (!sounds_like_zoom(t.text))
+					continue;
+				if (t.key == '+' || t.key == '=')
+					i = t.key == '+' ? 0x45 : 0x51;	// On the keypad, they are the same in all languages
+				else if (t.key == '-')
+					o = 0x4e;
+			}
+			if (i && o && !in) {
+				in = i;
+				out = o;
+			}
+		}
+	}
+	zoom_in_key = in;
+	zoom_out_key = out;
+}
+
+bool CoreCanZoom(void)
+{
+	return zoom_in_key != 0;
+}
+
+void CoreZoom(bool in)
+{
+	const int key = in ? zoom_in_key : zoom_out_key, command = 0x37;
+	if (key == 0)
+		return;
+	ADBKeyDown(command);
+	ADBKeyDown(key);
+	ADBKeyUp(key);
+	ADBKeyUp(command);
+}
+
 void VideoInterrupt(void)			// 60 times a second
 {
+	look_for_zoom();
 	StickyMenusSet(true);			// Menus stay open after a click, which suits a finger, too
 	StickyMenusTick();
 	VideoResizeTick();

@@ -86,12 +86,17 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	unsigned _clicks;				// Counts them, for clicks that are held back
 	CGPoint _scroll;				// Rest that didn't make a whole line
 	CGPoint _pointer;				// In the old Mac's pixels
+	CGFloat _zoom;					// The screen is magnified, 1 = no
+	CGPoint _pan;					// Its middle is that far from the view's
+	bool _program_zooms;			// This pinch is for the program in front
+	CGFloat _pinched;				// What it has changed since the last step, as a factor
+	CGFloat _spread;				// Distance of two fingers
 	unsigned _releases;				// Counts them, for one that a Pencil doesn't wait for
 	CFTimeInterval _pencil_at;		// The Pencil was last used
 
 	// Fingers
 	NSMutableArray<UITouch *> *_fingers;
-	enum { NOTHING, WAITING, POINTING, HOLDING, TWO, SCROLLING } _gesture;
+	enum { NOTHING, WAITING, POINTING, HOLDING, TWO, SCROLLING, PINCHING } _gesture;
 	unsigned _gestures;				// Counts them, for the one that may become holding
 	CGPoint _start, _last;			// Where the finger came down, and was last
 	CGPoint _anchor;				// Where the pointer was put for that
@@ -111,6 +116,7 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	[self.layer addSublayer:_picture];
 
 	self.multipleTouchEnabled = YES;
+	_zoom = 1;
 	_fingers = [NSMutableArray array];
 	_ring = [CAShapeLayer layer];		// Shows that holding has picked something up
 	_ring.path = [UIBezierPath bezierPathWithArcCenter:CGPointZero radius:36 startAngle:0 endAngle:2 * M_PI clockwise:YES].CGPath;
@@ -140,6 +146,10 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	scroll.allowedTouchTypes = @[];		// Only scrolling, not dragging
 	scroll.delegate = self;
 	[self addGestureRecognizer:scroll];
+	UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinch:)];
+	pinch.allowedTouchTypes = @[];		// Only on a trackpad. Fingers are further down
+	pinch.delegate = self;
+	[self addGestureRecognizer:pinch];
 
 	NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
 	[center addObserver:self selector:@selector(letGo) name:UIApplicationWillResignActiveNotification object:nil];
@@ -195,10 +205,75 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	const bool sharp = whole >= 1 && whole >= scale * 0.85;
 	if (sharp)
 		scale = whole;
-	_picture.magnificationFilter = sharp ? kCAFilterNearest : kCAFilterLinear;
+	scale *= _zoom;
+	_picture.magnificationFilter = sharp && _zoom == 1 || scale >= 3 ? kCAFilterNearest : kCAFilterLinear;
 	_picture.minificationFilter = kCAFilterLinear;
 	const CGFloat w = _width * scale / dots, h = _height * scale / dots;
-	_picture.frame = CGRectMake(round((size.width - w) / 2 * dots) / dots, round((size.height - h) / 2 * dots) / dots, w, h);
+	// No further than the screen's edges
+	const CGFloat most_x = _zoom > 1 ? MAX((w - size.width) / 2, 0) : 0, most_y = _zoom > 1 ? MAX((h - size.height) / 2, 0) : 0;
+	_pan = CGPointMake(MIN(MAX(_pan.x, -most_x), most_x), MIN(MAX(_pan.y, -most_y), most_y));
+	_picture.frame = CGRectMake(round(((size.width - w) / 2 + _pan.x) * dots) / dots,
+		round(((size.height - h) / 2 + _pan.y) * dots) / dots, w, h);
+}
+
+
+/*
+ *  Pinching. A program that can zoom does it itself, in steps. For the others, the iPad magnifies
+ *  the whole screen, and two fingers move it
+ */
+
+static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
+
+- (void)pinchBegan
+{
+	_program_zooms = _zoom == 1 && CoreCanZoom();
+	_pinched = 1;
+}
+
+- (void)pinchBy:(CGFloat)factor at:(CGPoint)p
+{
+	if (!(factor > 0))
+		return;
+	if (_program_zooms) {
+		_pinched *= factor;
+		for (; _pinched >= ZOOM_STEP; _pinched /= ZOOM_STEP)
+			CoreZoom(true);
+		for (; _pinched <= 1 / ZOOM_STEP; _pinched *= ZOOM_STEP)
+			CoreZoom(false);
+		return;
+	}
+	// What's under the fingers stays there
+	const CGFloat zoom = MIN(MAX(_zoom * factor, 1), MOST_ZOOM), f = zoom / _zoom;
+	const CGPoint c = CGPointMake(p.x - self.bounds.size.width / 2, p.y - self.bounds.size.height / 2);
+	_pan = CGPointMake(c.x - (c.x - _pan.x) * f, c.y - (c.y - _pan.y) * f);
+	_zoom = zoom;
+	[self setNeedsLayout];
+}
+
+- (void)pinchEnded
+{
+	if (_zoom < 1.1) {				// Nearly the whole screen: all of it
+		_zoom = 1;
+		[self setNeedsLayout];
+	}
+}
+
+- (void)panBy:(CGPoint)t
+{
+	_pan.x += t.x;
+	_pan.y += t.y;
+	[self setNeedsLayout];
+}
+
+- (void)pinch:(UIPinchGestureRecognizer *)g
+{
+	if (g.state == UIGestureRecognizerStateBegan)
+		[self pinchBegan];
+	if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged)
+		[self pinchBy:g.scale at:[g locationInView:self]];
+	else
+		[self pinchEnded];
+	g.scale = 1;
 }
 
 
@@ -244,7 +319,10 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	[g setTranslation:CGPointZero inView:self];
 	if (g.state == UIGestureRecognizerStateBegan)
 		_scroll = CGPointZero;
-	[self scrollBy:t];
+	if (_zoom > 1)
+		[self panBy:t];
+	else
+		[self scrollBy:t];
 }
 
 - (void)scrollBy:(CGPoint)t
@@ -458,7 +536,7 @@ static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is pro
 /*
  *  Fingers, for an iPad without a trackpad:
  *    tap: click; slide: move the pointer without clicking; hold, then slide: drag;
- *    two fingers: tap for the right button, slide to scroll
+ *    two fingers: tap for the right button, slide to scroll, pinch to zoom
  *  The pointer goes to the finger, or if the screen works like a trackpad, only as far as the
  *  finger moves. That's better for small things, which a finger hides.
  */
@@ -481,6 +559,11 @@ static CGFloat distance(CGPoint a, CGPoint b)
 		m.y += p.y / _fingers.count;
 	}
 	return m;
+}
+
+- (CGFloat)spreadOfFingers
+{
+	return distance([_fingers[0] locationInView:self], [_fingers[1] locationInView:self]);
 }
 
 - (void)fingersDown:(NSSet<UITouch *> *)touches
@@ -508,6 +591,7 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	if (_fingers.count == 2 && (_gesture == WAITING || _gesture == POINTING)) {
 		_gesture = TWO;
 		_start = _last = [self middleOfFingers];
+		_spread = [self spreadOfFingers];
 		_scroll = CGPointZero;
 	}
 }
@@ -538,6 +622,12 @@ static CGFloat distance(CGPoint a, CGPoint b)
 		// Slow is precise, quick goes far
 		const CGFloat speed = MIN(MAX(hypot(d.x, d.y) / 4, 1), 3) * _width / _picture.frame.size.width;
 		[self movePointer:CGPointMake(_pointer.x + d.x * speed, _pointer.y + d.y * speed)];
+		if (_zoom > 1) {			// Magnified: keep it in sight
+			const CGRect r = _picture.frame, seen = CGRectInset(self.bounds, 40, 40);
+			const CGFloat x = r.origin.x + _pointer.x * r.size.width / _width, y = r.origin.y + _pointer.y * r.size.height / _height;
+			[self panBy:CGPointMake(MIN(MAX(x, CGRectGetMinX(seen)), CGRectGetMaxX(seen)) - x,
+				MIN(MAX(y, CGRectGetMinY(seen)), CGRectGetMaxY(seen)) - y)];
+		}
 	}
 }
 
@@ -557,15 +647,33 @@ static CGFloat distance(CGPoint a, CGPoint b)
 				[self followFinger:_touch];
 			break;
 		case TWO:
-		case SCROLLING: {
+		case SCROLLING:
+		case PINCHING: {
 			if (_fingers.count != 2)
 				break;
 			const CGPoint m = [self middleOfFingers];
-			if (_gesture == TWO && distance(m, _start) < SLIDE_DISTANCE)
-				break;
-			_gesture = SCROLLING;
-			[self scrollBy:CGPointMake(m.x - _last.x, m.y - _last.y)];
+			const CGFloat spread = MAX([self spreadOfFingers], 1);
+			if (_gesture == TWO) {
+				const CGFloat pinched = fabs(spread - _spread), slid = distance(m, _start);
+				if (pinched >= 2 * SLIDE_DISTANCE && pinched > slid) {
+					_gesture = PINCHING;
+					_spread = spread;
+					[self pinchBegan];
+				} else if (slid >= SLIDE_DISTANCE && slid > pinched)
+					_gesture = SCROLLING;
+				else
+					break;
+			}
+			const CGPoint d = CGPointMake(m.x - _last.x, m.y - _last.y);
 			_last = m;
+			if (_zoom > 1)
+				[self panBy:d];
+			else if (_gesture == SCROLLING)
+				[self scrollBy:d];
+			if (_gesture == PINCHING) {
+				[self pinchBy:spread / MAX(_spread, 1) at:m];
+				_spread = spread;
+			}
 			break;
 		}
 		case NOTHING:
@@ -576,6 +684,8 @@ static CGFloat distance(CGPoint a, CGPoint b)
 - (void)fingersUp:(NSSet<UITouch *> *)touches cancelled:(BOOL)cancelled
 {
 	const BOOL held = _gesture == HOLDING && [touches containsObject:_touch];
+	if (_gesture == PINCHING)
+		[self pinchEnded];
 	if (held) {
 		if (_dragging && !cancelled)
 			[self followFinger:_touch];

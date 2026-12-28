@@ -209,6 +209,11 @@ void HostMenusSet(bool on)
 	wanted = on;
 }
 
+bool HostMenusWanted(void)
+{
+	return wanted;
+}
+
 void HostMenusReset(void)
 {
 	HostMenusSet(false);

@@ -1093,7 +1093,7 @@ void VideoResizeTick(void)
 	LowLaunchTick();
 	GuestDriveOpenTick();
 	ExtFSTick();
-	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending()) || SlotROMResizeFilter == 0)
+	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending() && !HostMenusWanted()) || SlotROMResizeFilter == 0)
 		return;
 	if (resize_installed && ++resize_quiet_ticks < 120)
 		return;

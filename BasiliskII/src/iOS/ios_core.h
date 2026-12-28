@@ -35,6 +35,10 @@ extern void CoreScroll(int lines_down, int lines_right);
 extern void CoreKey(int code, bool down);
 extern bool CoreCancelMenu(void);			// Close a menu that stays open; false if there's none
 
+// Pinching: does the program in front have commands to zoom? Then this presses their keys
+extern bool CoreCanZoom(void);
+extern void CoreZoom(bool in);
+
 extern void CoreSoundResume(void);			// After a phone call, for example
 
 /*
