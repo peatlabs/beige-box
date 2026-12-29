@@ -85,7 +85,11 @@ targets:
       - path: ../../SheepShaver/src/MacOSX
         includes: [extfs_macosx.cpp]
       - path: ../../SheepShaver/src/CrossPlatform
-        includes: [vm_alloc.cpp, sigsegv.cpp]
+        includes: [vm_alloc.cpp]
+      - path: ../../SheepShaver/src/CrossPlatform
+        name: CrossPlatform (kept)
+        includes: [sigsegv.cpp]
+        compilerFlags: -DBEIGEBOX_KEEPS_VARIABLES=1
       - path: ../../SheepShaver/src/dummy
         includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/iOS
@@ -98,8 +102,9 @@ targets:
         name: Unix (shared)
         includes: [midi_monitor.cpp]
       - path: ../../BasiliskII/src/MacOSX
-        name: MacOSX (shared)
+        name: MacOSX (kept)
         includes: [midi_coremidi.cpp]
+        compilerFlags: -DBEIGEBOX_KEEPS_VARIABLES=1
       - path: ../../BasiliskII/src/slirp
         includes: ["*.c"]
     dependencies: *frameworks

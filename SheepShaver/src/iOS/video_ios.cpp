@@ -163,7 +163,13 @@ bool VideoInit(void)
 void VideoExit(void) {}
 void VideoQuitFullScreen(void) {}
 void VideoRefresh(void) {}
-void VideoFree(void) {}
+
+// Of the old Mac that has ended
+void VideoFree(void)
+{
+	std::vector<uint8>().swap(shown);
+	std::vector<uint32_t>().swap(pixels);
+}
 
 void VideoVBL(void)
 {

@@ -3092,7 +3092,9 @@ static bool sigsegv_do_install_handler(sigsegv_fault_handler_t handler)
 #if defined(__APPLE__) && defined(__MACH__)
 	if (sigsegv_fault_handler != NULL) {
 		sigsegv_fault_handler = handler;
-		return true;
+		// The port is a thread's own, and this may be another one: that of the next old Mac on the iPad
+		return thread_set_exception_ports(mach_thread_self(), EXC_MASK_BAD_ACCESS, _exceptionPort,
+				EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, SIGSEGV_THREAD_STATE_FLAVOR) == KERN_SUCCESS;
 	}
 
 	kern_return_t krc;

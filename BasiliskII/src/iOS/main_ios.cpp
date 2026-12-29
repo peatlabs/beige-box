@@ -13,9 +13,7 @@
 #include "sysdeps.h"
 
 #include <dispatch/dispatch.h>
-#include <dlfcn.h>
 #include <mach/mach.h>
-#include <mach-o/getsect.h>
 #include <pthread/qos.h>
 #include <sys/stat.h>
 #include <algorithm>
@@ -39,6 +37,7 @@
 #include "newcpu.h"
 #include "ios_core.h"
 #include "saved_state.h"
+#include "reset_variables.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -238,30 +237,6 @@ void cpu_do_check_ticks(void)			// Every 64K instructions
 		usleep(delay);
 }
 
-
-/*
- *  Variables of the emulator (see config.h)
- */
-
-static void reset_variables(void)
-{
-	static const char *const names[2] = {"__oldmac_data", "__oldmac_bss"};
-	static uint8 *begin[2];
-	static unsigned long size[2];
-	static std::vector<uint8> original[2];
-	Dl_info info;
-	if (begin[0] == NULL && dladdr((void *)reset_variables, &info))
-		for (int i = 0; i < 2; i++) {
-			begin[i] = getsectiondata((const struct mach_header_64 *)info.dli_fbase, "__DATA", names[i], &size[i]);
-			assert(begin[i]);
-			original[i].assign(begin[i], begin[i] + size[i]);
-		}
-	else {
-		VideoFree();
-		for (int i = 0; i < 2; i++)
-			memcpy(begin[i], original[i].data(), size[i]);
-	}
-}
 
 CoreUse::CoreUse(void)
 {

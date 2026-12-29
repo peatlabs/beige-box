@@ -12,7 +12,6 @@
 #ifndef BEIGEBOX_IOS_PPC_CONFIG_H
 #define BEIGEBOX_IOS_PPC_CONFIG_H
 
-#define BEIGEBOX_KEEPS_VARIABLES 1
 #include "../../../BasiliskII/src/iOS/config.h"
 
 // Not here yet

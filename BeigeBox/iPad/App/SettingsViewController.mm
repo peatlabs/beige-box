@@ -75,7 +75,11 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
 {
 	if (s == SECTION_ROM)
+#ifdef BEIGEBOX_POWERPC
+		return @"A ROM file of 4 MB from a Power Mac, such as a Power Macintosh 6500.";
+#else
 		return @"A ROM file from a 68K Mac, such as a Quadra 650.";
+#endif
 	if (s == SECTION_DISKS)
 		return @"Beige Box works on its own copies, in its folder in the Files app. The old Mac starts up from the first disk, and two old Macs can share one if they take turns. The Shared folder there is a disk in the old Mac, too.";
 	return nil;
@@ -286,7 +290,11 @@ static NSString *size_name(unsigned long long bytes)
 				if (added.count)
 					self->_machine.rom = added.anyObject;
 				else
+#ifdef BEIGEBOX_POWERPC
+					ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file of 4 MB whose name ends in .rom or .bin.");
+#else
 					ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file of 512 KB or 1 MB whose name ends in .rom or .bin.");
+#endif
 			}
 			else
 				[self->_machine setDisk:name used:YES];

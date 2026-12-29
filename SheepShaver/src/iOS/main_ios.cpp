@@ -9,6 +9,7 @@
  *  (at your option) any later version.
  */
 
+#define BEIGEBOX_KEEPS_VARIABLES		// So those here are set again in CoreStart()
 #include "sysdeps.h"
 
 #include <mach/mach.h>
@@ -33,6 +34,7 @@
 #include "xlowmem.h"
 #include "xpram.h"
 #include "ios_core.h"
+#include "reset_variables.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -70,6 +72,8 @@ static uint8 last_xpram[XPRAM_SIZE];
 static pthread_mutex_t xpram_lock = PTHREAD_MUTEX_INITIALIZER, use_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool running;
 static std::string last_error;
+static vm_address_t memory = 0;
+static const vm_size_t MEMORY_SIZE = 0x100000000ULL;
 
 
 /*
@@ -86,12 +90,12 @@ static bool use_memory(uint32 address, uint32 size)
 
 static bool allocate_memory(void)
 {
-	const vm_size_t whole = 0x100000000ULL + vm_page_size;
+	const vm_size_t whole = MEMORY_SIZE + vm_page_size;
 	vm_address_t base = 0;
 	if (vm_allocate(mach_task_self(), &base, whole, VM_FLAGS_ANYWHERE) != KERN_SUCCESS)
 		return false;
 	vm_protect(mach_task_self(), base, whole, FALSE, VM_PROT_NONE);
-	VMBaseDiff = base;
+	VMBaseDiff = memory = base;
 	if (!use_memory(0, 0x3000) || !use_memory(RAM_BASE, RAMSize) ||
 		!use_memory(ROM_BASE, ROM_AREA_SIZE + SIG_STACK_SIZE) || !use_memory(KERNEL_DATA_BASE, KERNEL_AREA_SIZE) ||
 		!use_memory(FRAME_BUFFER_BASE, CORE_FRAME_BUFFER_SIZE))
@@ -206,6 +210,8 @@ static void *nvram_func(void *)
 // and how many millions of instructions it runs in a second of work
 extern uint64 beigebox_instructions;
 static mach_port_t emul_thread;
+static pthread_t speed_thread;
+static bool speed_thread_active;
 
 static double busy_time(void)
 {
@@ -224,7 +230,8 @@ static void *speed_func(void *)
 	uint64 time = start, count = beigebox_instructions;
 	double busy = busy_time();
 	while (f && !threads_cancel) {
-		sleep(1);
+		for (int i = 0; i < 20 && !threads_cancel; i++)
+			Delay_usec(50000);
 		const uint64 time2 = GetTicks_usec(), count2 = beigebox_instructions;
 		const double busy2 = busy_time();
 		fprintf(f, "%6.1f s  busy %3.0f%%  %6.1f MIPS\n", (time2 - start) / 1e6, (busy2 - busy) * 1e8 / (time2 - time),
@@ -384,7 +391,7 @@ static void *emul_func(void *)
 		RAMSize *= 1024 * 1024;
 	RAMSize = std::min<uint32>(std::max<uint32>(RAMSize & 0xfff00000, 16 << 20), 512 << 20);
 
-	#ifdef BEIGEBOX_SPEED_TEST
+#ifdef BEIGEBOX_SPEED_TEST
 	const sigsegv_fault_handler_t handler = fault_handler;
 #else
 	const sigsegv_fault_handler_t handler = sigsegv_handler;
@@ -409,9 +416,7 @@ static void *emul_func(void *)
 
 #ifdef BEIGEBOX_SPEED_TEST
 	emul_thread = mach_thread_self();
-	pthread_t speed_thread;
-	pthread_create(&speed_thread, NULL, speed_func, NULL);
-	pthread_detach(speed_thread);
+	speed_thread_active = pthread_create(&speed_thread, NULL, speed_func, NULL) == 0;
 #endif
 	init_emul_ppc();
 	emul_ppc(ROMBase + 0x310000);
@@ -421,12 +426,20 @@ static void *emul_func(void *)
 
 void CoreStart(const char *prefs_path, const char *, bool)
 {
-	static bool started = false;		// Its variables aren't reset yet, as the 68K emulator's are
-	if (started) {
-		AppMacEnded(CORE_FAILED, "This test version can only start an old Mac once. Close it and open it again.");
-		return;
-	}
-	started = true;
+	exit_emul_ppc();				// The last old Mac's: it was still in use in QuitEmulator()
+	if (memory)
+		vm_deallocate(mach_task_self(), memory, MEMORY_SIZE + vm_page_size);
+	memory = 0;
+	reset_variables();
+	InterruptFlags = 0;
+	threads_cancel = tick_thread_active = nvram_thread_active = false;
+	tick_inhibit = false;
+	last_error.clear();
+#ifdef BEIGEBOX_SPEED_TEST
+	speed_thread_active = false;
+	beigebox_timer_calls = 0;
+#endif
+
 	UserPrefsPath = prefs_path;
 	pthread_attr_t attr;
 	Set_pthread_attr(&attr, 1);
@@ -448,7 +461,12 @@ void QuitEmulator(void)
 		pthread_join(tick_thread, NULL);
 	if (nvram_thread_active)
 		pthread_join(nvram_thread, NULL);
+#ifdef BEIGEBOX_SPEED_TEST
+	if (speed_thread_active)
+		pthread_join(speed_thread, NULL);
+#endif
 	ExitAll();
+	// CoreStart() frees its memory: until then, the app may draw the screen
 	SysExit();
 	PrefsExit();
 	AppMacEnded(last_error.empty() ? CORE_SHUT_DOWN : CORE_FAILED, last_error.empty() ? NULL : last_error.c_str());

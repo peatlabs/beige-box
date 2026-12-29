@@ -196,7 +196,7 @@ sheepshaver_cpu::sheepshaver_cpu()
 
 void sheepshaver_cpu::init_decoder()
 {
-	static const instr_info_t sheep_ii_table[] = {
+	const instr_info_t sheep_ii_table[] = {		// Not static: see config.h in iOS
 		{ "sheep",
 		  (execute_pmf)&sheepshaver_cpu::execute_sheep,
 		  PPC_I(SHEEP),
