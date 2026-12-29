@@ -572,6 +572,10 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 }
 #endif
 
+#ifdef BEIGEBOX_SPEED_TEST
+uint64 beigebox_instructions = 0;		// For main_ios.cpp
+#endif
+
 void powerpc_cpu::execute(uint32 entry)
 {
 	bool invalidated_cache = false;
@@ -685,6 +689,9 @@ void powerpc_cpu::execute(uint32 entry)
 			// Execute all cached blocks
 		  pdi_execute:
 			for (;;) {
+#ifdef BEIGEBOX_SPEED_TEST
+				beigebox_instructions += bi->size;
+#endif
 				const int r = bi->size % 4;
 				di = bi->di + r;
 				int n = (bi->size + 3) / 4;

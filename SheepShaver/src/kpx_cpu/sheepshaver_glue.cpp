@@ -179,6 +179,9 @@ public:
 
 	// Make sure the SIGSEGV handler can access CPU registers
 	friend sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
+#ifdef BEIGEBOX_SPEED_TEST
+	friend void PPCRegisters(uint32 *gpr, uint32 &pc, uint32 &lr, uint32 &ctr);
+#endif
 };
 
 sheepshaver_cpu::sheepshaver_cpu()
@@ -724,6 +727,16 @@ inline void sheepshaver_cpu::get_resource(uint32 old_get_resource)
 
 // PowerPC CPU emulator
 static sheepshaver_cpu *ppc_cpu = NULL;
+
+#ifdef BEIGEBOX_SPEED_TEST
+// For the notes about a crash in main_ios.cpp
+void PPCRegisters(uint32 *gpr, uint32 &pc, uint32 &lr, uint32 &ctr)
+{
+	for (int i = 0; i < 32; i++)
+		gpr[i] = ppc_cpu->gpr(i);
+	pc = ppc_cpu->pc(); lr = ppc_cpu->lr(); ctr = ppc_cpu->ctr();
+}
+#endif
 
 void FlushCodeCache(uintptr start, uintptr end)
 {

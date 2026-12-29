@@ -29,6 +29,9 @@
 #include "xpram.h"
 #include "timer.h"
 #include "adb.h"
+#ifdef BEIGEBOX_TABLET
+#include "tablet.h"
+#endif
 #include "sony.h"
 #include "disk.h"
 #include "cdrom.h"
@@ -329,6 +332,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 					ExecuteNative(NATIVE_VIDEO_VBL);
 #ifdef HAVE_FRAMEWORK_COREMIDI
 					ExtFSTick();			// Beige Box: did the shared folder change?
+#endif
+#ifdef BEIGEBOX_TABLET
+					TabletTick();
+					ClipTick();
 #endif
 
 					static int tick_counter = 0;

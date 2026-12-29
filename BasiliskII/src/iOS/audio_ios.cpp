@@ -12,8 +12,14 @@
 #include "sysdeps.h"
 
 #define noErr native_noErr		// The old Mac has its own (see macos_util.h)
+#define Point native_Point
+#define Rect native_Rect
+#define ProcPtr native_ProcPtr
 #include <AudioToolbox/AudioToolbox.h>
 #undef noErr
+#undef Point
+#undef Rect
+#undef ProcPtr
 #include <dispatch/dispatch.h>
 #include <algorithm>
 
@@ -218,6 +224,7 @@ void audio_set_main_volume(uint32 vol) { main_volume = average(vol); }
 void audio_set_speaker_mute(bool mute) { speaker_mute = mute; }
 void audio_set_speaker_volume(uint32 vol) { speaker_volume = average(vol); }
 
+#ifdef BEIGEBOX_SLEEP
 void AudioDeviceState(SavedState &s)
 {
 	s.values(sample_rate_index, sample_size_index, channel_count_index, main_volume, speaker_volume, main_mute, speaker_mute);
@@ -226,3 +233,4 @@ void AudioDeviceState(SavedState &s)
 		open_audio();
 	}
 }
+#endif

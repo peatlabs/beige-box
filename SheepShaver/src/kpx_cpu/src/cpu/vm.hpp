@@ -190,7 +190,7 @@ typedef uintptr vm_addr_t;
 #if REAL_ADDRESSING
 const uintptr VMBaseDiff = 0;
 #elif DIRECT_ADDRESSING
-#ifdef MEM_BULK
+#if defined(MEM_BULK) || defined(BEIGEBOX_GUEST_MEMORY)
 extern uintptr VMBaseDiff;
 #elif defined(NATMEM_OFFSET)
 const uintptr VMBaseDiff = NATMEM_OFFSET;
