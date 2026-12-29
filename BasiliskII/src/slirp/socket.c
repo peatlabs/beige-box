@@ -16,6 +16,9 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <ctype.h>
+#ifdef BEIGEBOX_HOST_DNS
+#include "host_dns.h"
+#endif
 
 #define DEBUG_HOST_RESOLVED_DNS 0
 
@@ -928,6 +931,10 @@ sosendto(struct socket *so, struct mbuf *m)
 	} else
 	  addr.sin_addr = so->so_faddr;
 	addr.sin_port = so->so_fport;
+#ifdef BEIGEBOX_HOST_DNS
+	if (so->so_faddr.s_addr == (special_addr.s_addr | htonl(CTL_DNS)) && so->so_fport == htons(53))
+	  addr.sin_port = host_dns_port();
+#endif
 
 	DEBUG_MISC((dfd, " sendto()ing, addr.sin_port=%d, addr.sin_addr.s_addr=%.16s\n", ntohs(addr.sin_port), inet_ntoa(addr.sin_addr)));
 	

@@ -91,6 +91,16 @@ static int get_dns_addr(struct in_addr *pdns_addr)
     return 0;
 }
 
+#elif defined(BEIGEBOX_HOST_DNS)
+
+#include "host_dns.h"
+
+static int get_dns_addr(struct in_addr *pdns_addr)
+{
+    *pdns_addr = loopback_addr;
+    return host_dns_start();
+}
+
 #else
 
 static int get_dns_addr(struct in_addr *pdns_addr)

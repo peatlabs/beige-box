@@ -62,6 +62,7 @@
 #define HAVE_SINHL 1
 #define HAVE_SINL 1
 #define HAVE_SLIRP 1
+#define BEIGEBOX_HOST_DNS 1			/* Slirp asks host_dns.h instead of a DNS server */
 #define HAVE_SQRTL 1
 #define HAVE_STDINT_H 1
 #define HAVE_STDIO_H 1

@@ -173,7 +173,7 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
 	[prefs appendFormat:@"extfs %@\n", [self path:@"Shared"]];
 	[prefs appendFormat:@"ramsize %d\n", self.memory * 1024 * 1024];
 	[prefs appendFormat:@"screen win/%d/%d\n", (int)size.width, (int)size.height];
-	[prefs appendString:@"modelid 14\ncpu 4\nfpu true\ndisplaycolordepth 8\nseriala midi\nserialb midi\nether slirp\n"];
+	[prefs appendString:@"modelid 14\ncpu 4\nfpu true\ndisplaycolordepth 8\nseriala midi\nserialb midi\nether slirp\nwebproxy false\n"];
 	NSURL *file = [_folder URLByAppendingPathComponent:@"prefs"];
 	if (![prefs writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil])
 		return NO;

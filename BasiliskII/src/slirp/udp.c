@@ -311,6 +311,11 @@ int udp_output(struct socket *so, struct mbuf *m,
         saddr.sin_addr.s_addr = so->so_faddr.s_addr;
         if ((so->so_faddr.s_addr & htonl(0x000000ff)) == htonl(0xff))
             saddr.sin_addr.s_addr = alias_addr.s_addr;
+#ifdef BEIGEBOX_HOST_DNS
+        /* The answer comes from another port than the one that was asked */
+        if (so->so_faddr.s_addr == (special_addr.s_addr | htonl(CTL_DNS)) && so->so_fport == htons(53))
+            saddr.sin_port = so->so_fport;
+#endif
     }
     daddr.sin_addr = so->so_laddr;
     daddr.sin_port = so->so_lport;

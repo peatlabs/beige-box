@@ -39,6 +39,13 @@ With two fingers on the screen or on a trackpad:
 In Photoshop, two fingers over a picture move it with the hand tool instead of scrolling, on the
 screen as well as on a trackpad. Over the palettes and in other programs they scroll.
 
+## Network
+
+The old Mac has an Ethernet port that leads to whatever network the iPad is on. In its TCP/IP control
+panel, choose Ethernet and "Using DHCP Server". The iPad looks up names for it, so there's no DNS
+server to set. The Mac version's web proxy (10.0.2.2, port 8765) isn't here yet: turn it off in the
+old Mac's browser, which can then open sites that still work without https.
+
 ## Apple Pencil
 
 The Pencil draws at once, without the wait a finger needs, and a hand on the screen is ignored
