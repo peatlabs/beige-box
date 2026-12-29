@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prepare what the iPad app's Xcode project needs, then make the project itself. Run it once,
-# and again after a change to project.yml or to the 68K emulator's tables.
+# Prepare what the iPad apps' Xcode project needs, then make the project itself. Run it once,
+# and again after a change to project.yml or to the emulators' tables.
 # Usage: BeigeBox/iPad/prepare.sh <folder with the source archives of GMP and MPFR>
 # The archives, which this script checks but doesn't download:
 #   https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
@@ -64,12 +64,21 @@ for i in 1 2 3 4 5 6 7 8; do
   printf '#define PART_%s 1\n#include "cpuemu.cpp"\n' $i > "$OUT/generated/cpuemu$i.cpp"
 done
 
+# The PowerPC emulator's, which a script makes from its own source
+PPC="$HERE/../../SheepShaver/src"
+clang++ -target arm64-apple-ios$MIN -isysroot "$(xcrun -sdk iphoneos --show-sdk-path)" -std=gnu++17 -w -E -DGENEXEC \
+  -DHAVE_CONFIG_H=1 -DOS_darwin=1 -I"$PPC/iOS" -I"$PPC/include" -I"$PPC/Unix" -I"$PPC/CrossPlatform" \
+  -I"$PPC/kpx_cpu/include" -I"$PPC/kpx_cpu/src" -idirafter "$SRC/include" \
+  "$PPC/kpx_cpu/src/cpu/ppc/ppc-decode.cpp" > ppc-decode.i
+perl "$PPC/kpx_cpu/src/cpu/ppc/genexec.pl" < ppc-decode.i > ppc-execute-impl.cpp
+[ -s ppc-execute-impl.cpp ] && cp ppc-execute-impl.cpp "$OUT/generated/"
+
 # Mach exception messages: macOS has these functions in its system library, iPadOS doesn't
 SDK="$(xcrun -sdk macosx --show-sdk-path)"
 xcrun mig -arch arm64 -isysroot "$SDK" -server mach_exc_server.c -user mach_exc_user.c \
   -header mach_exc.h -sheader mach_exc_server.h "$SDK/usr/include/mach/mach_exc.defs"
 cp mach_exc* "$OUT/generated/"
-echo "Generated the 68K emulator's sources"
+echo "Generated the emulators' sources"
 
 if command -v xcodegen > /dev/null; then
   cd "$HERE" && xcodegen generate --quiet && echo "Made $HERE/Beige Box.xcodeproj"

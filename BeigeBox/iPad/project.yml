@@ -1,4 +1,4 @@
-# The iPad app's Xcode project. prepare.sh makes it with XcodeGen
+# The iPad apps' Xcode project. prepare.sh makes it with XcodeGen
 name: Beige Box
 options:
   bundleIdPrefix: io.github.peatlabs
@@ -46,7 +46,7 @@ targets:
         includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/slirp
         includes: ["*.c"]
-    dependencies:
+    dependencies: &frameworks
       - sdk: UIKit.framework
       - sdk: QuartzCore.framework
       - sdk: CoreGraphics.framework
@@ -55,3 +55,51 @@ targets:
       - sdk: AVFAudio.framework
       - sdk: GameController.framework
       - sdk: UniformTypeIdentifiers.framework
+  Beige Box PPC:                      # A test: SheepShaver in the same app
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: PowerPC.xcconfig
+      Release: PowerPC.xcconfig
+    settings:
+      INFOPLIST_FILE: Info.plist
+    sources:
+      - path: App
+      - path: ../Proxy
+        excludes: [main.swift]
+      - path: ../Icon/AppIcon.icon
+      - path: build/generated
+        includes: ["mach_exc_server.c", "mach_exc_user.c"]
+      - path: ../../SheepShaver/src/iOS
+      - path: ../../SheepShaver/src
+        includes: ["*.cpp"]
+        excludes: ["bincue.cpp"]
+      - path: ../../SheepShaver/src/kpx_cpu
+        includes: [sheepshaver_glue.cpp, ppc-dis.c, src/mathlib/ieeefp.cpp, src/mathlib/mathlib.cpp,
+          src/cpu/ppc/ppc-cpu.cpp, src/cpu/ppc/ppc-decode.cpp, src/cpu/ppc/ppc-execute.cpp,
+          src/cpu/ppc/ppc-translate.cpp, src/utils/utils-cpuinfo.cpp]
+      - path: ../../SheepShaver/src/Unix
+        includes: [timer_unix.cpp, xpram_unix.cpp, prefs_unix.cpp, user_strings_unix.cpp, serial_unix.cpp,
+          ether_unix.cpp, disk_sparsebundle.cpp, tinyxml2.cpp, beigebox_ppc.cpp, beigebox_guest.cpp,
+          appearance_theme.cpp]
+      - path: ../../SheepShaver/src/MacOSX
+        includes: [extfs_macosx.cpp]
+      - path: ../../SheepShaver/src/CrossPlatform
+        includes: [vm_alloc.cpp, sigsegv.cpp]
+      - path: ../../SheepShaver/src/dummy
+        includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
+      - path: ../../BasiliskII/src/iOS
+        name: iOS (shared)
+        includes: [clip_ios.mm, audio_ios.cpp, sys_ios.cpp, dns_ios.cpp, serial_link_ios.cpp]
+      - path: ../../BasiliskII/src
+        name: src (shared)
+        includes: [scroll_wheel.cpp, tablet.cpp]
+      - path: ../../BasiliskII/src/Unix
+        name: Unix (shared)
+        includes: [midi_monitor.cpp]
+      - path: ../../BasiliskII/src/MacOSX
+        name: MacOSX (shared)
+        includes: [midi_coremidi.cpp]
+      - path: ../../BasiliskII/src/slirp
+        includes: ["*.c"]
+    dependencies: *frameworks

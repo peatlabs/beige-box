@@ -12,6 +12,10 @@ sound, a shared folder, and both serial ports as Core MIDI ports.
 3. For an iPad, put your signing team into `Signing.xcconfig` next to this file
    (`DEVELOPMENT_TEAM = XXXXXXXXXX`; Git ignores it). Then choose your iPad in Xcode and run.
 
+The project has two apps. Beige Box is the one described here. Beige Box PPC is a test with SheepShaver,
+for Mac OS 8.6 on a Power Mac: the same app with a PowerPC emulator, and without Sleep. What's
+different in it is in `PowerPC.xcconfig`. Choose the app at the top of Xcode's window.
+
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
 choose them in an old Mac's settings, which copies them there.
 
