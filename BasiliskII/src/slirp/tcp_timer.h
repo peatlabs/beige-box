@@ -92,7 +92,13 @@
 #define	TCPTV_PERSMIN	(  5*PR_SLOWHZ)		/* retransmit persistence */
 #define	TCPTV_PERSMAX	( 60*PR_SLOWHZ)		/* maximum persist interval */
 
-#define	TCPTV_KEEP_INIT	( 75*PR_SLOWHZ)		/* initial connect keep alive */
+/*
+ * Beige Box: tcp_slowtimo() is called every 5 ms (SLOW_TIMO in slirp.c) and not PR_SLOWHZ times
+ * a second, so 75*PR_SLOWHZ gave a host less than a second to answer. The old Mac isn't told when
+ * this runs out, and then waits 7 seconds, and 14, before it tries again. The timers are shorts,
+ * and socket.c uses twice this.
+ */
+#define	TCPTV_KEEP_INIT	( 75*200)		/* initial connect keep alive */
 #define	TCPTV_KEEP_IDLE	(120*60*PR_SLOWHZ)	/* dflt time before probing */
 #define	TCPTV_KEEPINTVL	( 75*PR_SLOWHZ)		/* default probe interval */
 #define	TCPTV_KEEPCNT	8			/* max probes before drop */

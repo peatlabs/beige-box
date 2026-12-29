@@ -11,6 +11,8 @@
 
 #import "App.h"
 #import <AVFAudio/AVFAudio.h>
+#include <atomic>
+#include "DiskSize.h"
 #include "ios_core.h"
 #include "midi_coremidi.h"
 
@@ -19,6 +21,12 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
 static BOOL is_cd(NSString *name) { return [extensions(@"iso toast cdr") containsObject:name.pathExtension.lowercaseString]; }
 
 static Machine *running;
+
+#ifdef BEIGEBOX_POWERPC
+static const int DEFAULT_MEMORY = 512;		// With 128, Mac OS can't load TCP/IP once MacSurf runs
+#else
+static const int DEFAULT_MEMORY = 32;
+#endif
 
 @implementation Machine {
 	NSURL *_folder;
@@ -103,7 +111,7 @@ static void convert_first_machine(NSURL *machines)
 		name = [NSString stringWithFormat:@"Macintosh %d", i];
 	Machine *m = [Machine new];
 	m->_folder = [support_folder(@"Machines") URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-	m->_settings = [@{@"Name": name, @"Created": NSDate.date, @"Memory": @32} mutableCopy];
+	m->_settings = [@{@"Name": name, @"Created": NSDate.date, @"Memory": @(DEFAULT_MEMORY)} mutableCopy];
 	[NSFileManager.defaultManager createDirectoryAtURL:m->_folder withIntermediateDirectories:YES attributes:nil error:nil];
 
 	// Two machines with the same disk would get in each other's way
@@ -168,7 +176,12 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 + (NSArray<NSString *> *)roms
 {
 	return files_with(^BOOL(NSString *ext, unsigned long long size) {
-		return size == 512 * 1024 || size == 1024 * 1024 ? [extensions(@"rom bin") containsObject:ext] || ext.length == 0 : NO;
+#ifdef BEIGEBOX_POWERPC
+		const BOOL fits = size == 4 * 1024 * 1024;
+#else
+		const BOOL fits = size == 512 * 1024 || size == 1024 * 1024;
+#endif
+		return fits ? [extensions(@"rom bin") containsObject:ext] || ext.length == 0 : NO;
 	});
 }
 
@@ -194,7 +207,7 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 }
 
 - (void)setRom:(NSString *)name { [self set:@"ROM" to:name]; }
-- (int)memory { return [_settings[@"Memory"] intValue] ?: 32; }
+- (int)memory { return [_settings[@"Memory"] intValue] ?: DEFAULT_MEMORY; }
 - (void)setMemory:(int)mb { [self set:@"Memory" to:@(mb)]; }
 - (CGSize)screenSize { return CGSizeFromString(_settings[@"Screen"] ?: @""); }
 - (void)setScreenSize:(CGSize)size { [self set:@"Screen" to:NSStringFromCGSize(size)]; }
@@ -215,6 +228,91 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 {
 	[self set:@"StartupDisk" to:name];
 	[self setDisk:name used:YES];
+}
+
++ (unsigned long long)sizeOfDisk:(NSString *)name
+{
+	return [NSFileManager.defaultManager attributesOfItemAtPath:path_of(name) error:nil].fileSize;
+}
+
+// A little below the round sizes, whose blocks would have to be twice as large
++ (NSArray<NSNumber *> *)largerSizesForDisk:(NSString *)name
+{
+	NSMutableArray *sizes = [NSMutableArray array];
+	if (is_cd(name) || !DiskCanGrow(path_of(name).fileSystemRepresentation))
+		return sizes;
+	const unsigned long long now = [self sizeOfDisk:name];
+	for (NSNumber *mb in @[@255, @511, @1023, @2047])
+		if (mb.unsignedLongLongValue * 1024 * 1024 >= now + now / 4)
+			[sizes addObject:mb];
+	return sizes;
+}
+
++ (NSString *)whyDiskCantGrow:(NSString *)name to:(unsigned long long)size
+{
+	for (Machine *m in Machine.all) {
+		if (m == running && [m->_settings[@"Last"][@"Disks"] containsObject:name])
+			return [NSString stringWithFormat:@"“%@” is using it. Shut it down first.", m.name];
+		if (m.asleep && [m->_settings[@"Last"][@"Disks"] containsObject:name])
+			return [NSString stringWithFormat:@"“%@” is asleep and uses it. Wake it up and shut it down first.", m.name];
+	}
+	// The old one stays until the new one is done. That one has holes, which fill up later
+	NSNumber *space = nil;
+	[documents() getResourceValue:&space forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
+	if (space && space.unsignedLongLongValue < size + 200 * 1024 * 1024)
+		return [NSString stringWithFormat:@"The iPad needs %@ of free space for it.",
+			[NSByteCountFormatter stringFromByteCount:size + 200 * 1024 * 1024 countStyle:NSByteCountFormatterCountStyleFile]];
+	return nil;
+}
+
++ (void)growDisk:(NSString *)name to:(int)mb progress:(BOOL (^)(double))progress done:(void (^)(NSString *))done
+{
+	const unsigned long long size = mb * 1024ULL * 1024;
+	NSString *why = [self whyDiskCantGrow:name to:size];
+	if (why) {
+		done(why);
+		return;
+	}
+	UIApplication *app = UIApplication.sharedApplication;
+	auto stop = std::make_shared<std::atomic<bool>>(false);
+	auto told = std::make_shared<std::atomic<bool>>(false);
+	auto out_of_time = std::make_shared<std::atomic<bool>>(false);
+	__block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithName:@"Larger disk" expirationHandler:^{
+		*out_of_time = *stop = true;
+		[app endBackgroundTask:task];
+		task = UIBackgroundTaskInvalid;
+	}];
+	const BOOL idle = app.idleTimerDisabled;
+	app.idleTimerDisabled = YES;
+	NSString *path = path_of(name);
+	NSString *larger = [NSTemporaryDirectory() stringByAppendingPathComponent:@"larger.dsk"];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		const std::string error = DiskGrow(path.fileSystemRepresentation, larger.fileSystemRepresentation, size, [=](double part) {
+			if (!told->exchange(true))
+				dispatch_async(dispatch_get_main_queue(), ^{
+					*told = false;
+					if (!progress(part))
+						*stop = true;
+				});
+			return !*stop;
+		});
+		const bool made = error.empty();
+		dispatch_async(dispatch_get_main_queue(), ^{
+			// Asked here once more, so nobody can stop it or start the old Mac in between
+			const BOOL stopped = *stop || !progress(1);
+			std::string e = error;
+			// This replaces it in one step: there's always one or the other
+			if (made && !stopped && rename(larger.fileSystemRepresentation, path.fileSystemRepresentation) != 0)
+				e = strerror(errno);
+			unlink(larger.fileSystemRepresentation);
+			NSString *result = e.empty() && !stopped ? nil : stopped && *out_of_time ? @"iPadOS stopped it, because Beige Box was in the background. The disk is as it was." :
+				stopped ? @"" : @(e.c_str());
+			app.idleTimerDisabled = idle;
+			if (task != UIBackgroundTaskInvalid)
+				[app endBackgroundTask:task];
+			done(result);
+		});
+	});
 }
 
 + (void)add:(NSURL *)url done:(void (^)(NSString *, NSError *))done
@@ -280,13 +378,9 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 - (NSArray<NSString *> *)usedDisks
 {
 	NSMutableArray *used = [NSMutableArray array];
-	BOOL cd = NO;
-	for (NSString *d in self.disks) {
-		if (![self usesDisk:d] || (is_cd(d) && cd))		// It has one CD-ROM drive
-			continue;
-		cd |= is_cd(d);
-		[used addObject:d];
-	}
+	for (NSString *d in self.disks)
+		if ([self usesDisk:d])
+			[used addObject:d];			// Every CD gets a drive of its own
 	return used;
 }
 

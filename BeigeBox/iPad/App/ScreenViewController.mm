@@ -51,6 +51,27 @@ static int mac_key(UIKeyboardHIDUsage usage)
 	return i == others.end() ? -1 : i->second;
 }
 
+static bool is_modifier_usage(int usage)
+{
+	return usage >= 0xe0 && usage <= 0xe7;
+}
+
+// Only for finding out what an iPad does: Command, Option and Control and what's pressed with them
+static void KeyLog(const char *what, int usage, long flags)
+{
+#ifdef BEIGEBOX_SPEED_TEST
+	const long modifiers = UIKeyModifierCommand | UIKeyModifierAlternate | UIKeyModifierControl;
+	static int lines = 0;
+	if ((!is_modifier_usage(usage) && !(flags & modifiers)) || lines++ > 2000)
+		return;
+	NSString *path = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"keys.txt"];
+	if (FILE *f = fopen(path.fileSystemRepresentation, lines == 1 ? "w" : "a")) {
+		fprintf(f, "%.3f %s %02x %lx\n", CACurrentMediaTime(), what, usage, flags);
+		fclose(f);
+	}
+#endif
+}
+
 static NSString *const TRACKPAD_KEY = @"TouchIsTrackpad";
 
 static bool TouchIsTrackpad(void)
@@ -78,12 +99,14 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_
 	CADisplayLink *_link;
 	int _width, _height;			// Of the old Mac's screen
 	std::set<int> _keys;			// Keys that are down in the old Mac
+	std::set<int> _added;			// Those that only the flags of another key told about
+	std::map<int, CFTimeInterval> _told_at;	// When it last did. USB codes
 	bool _caps;
 	UITouch *_touch;				// The one that's the old Mac's mouse button
 	int _button;
 	bool _pressed;					// The old Mac has been told
 	bool _dragging;					// The old Mac has seen that, so the pointer may move on
-	CFTimeInterval _pressed_at;
+	CFTimeInterval _pressed_at, _released_at;
 	unsigned _clicks;				// Counts them, for clicks that are held back
 	CGPoint _scroll;				// Rest that didn't make a whole line
 	CGPoint _pointer;				// In the old Mac's pixels
@@ -158,6 +181,7 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_
 
 	NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
 	[center addObserver:self selector:@selector(letGo) name:UIApplicationWillResignActiveNotification object:nil];
+	[center addObserver:self selector:@selector(isBack) name:UIApplicationDidBecomeActiveNotification object:nil];
 	return self;
 }
 
@@ -536,7 +560,11 @@ static bool IsPencil(UITouch *t)
 
 - (void)releaseLater
 {
-	const CFTimeInterval left = MAX(0, _pressed_at + CLICK_DELAY - CACurrentMediaTime());
+	[self releaseAfter:MAX(0, _pressed_at + CLICK_DELAY - CACurrentMediaTime())];
+}
+
+- (void)releaseAfter:(CFTimeInterval)left
+{
 	const unsigned release = ++_releases;
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, left * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
 		if (release == self->_releases)
@@ -549,6 +577,7 @@ static bool IsPencil(UITouch *t)
 	_releases++;
 	CoreButton(_button, false);
 	_pressed = false;
+	_released_at = CACurrentMediaTime();
 	if (self.clicked)
 		self.clicked(_pressed_at);
 }
@@ -578,6 +607,8 @@ static bool IsPencil(UITouch *t)
  */
 
 static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is probably the hand
+static const CFTimeInterval PENCIL_END = 0.03;	// Programs need a few samples of the last point
+static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click right after another
 
 - (void)pencilDown:(UITouch *)pencil
 {
@@ -596,7 +627,22 @@ static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is pro
 	_dragging = false;
 	_clicks++;
 	[self followPencil:pencil];
-	[self press];
+	const CFTimeInterval wait = _released_at + PENCIL_GAP - CACurrentMediaTime();
+	if (wait <= 0) {
+		[self press];
+		return;
+	}
+	// Right after another stroke. This one starts here all the same, and catches up
+	_pressed = true;				// No other click until then
+	_pressed_at = CACurrentMediaTime();
+	const unsigned release = _releases;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, wait * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		if (release != self->_releases)
+			return;
+		[self press];
+		if (self->_touch == nil)	// It was only a dot
+			[self releaseLater];
+	});
 }
 
 - (void)followPencil:(UITouch *)pencil
@@ -616,7 +662,9 @@ static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is pro
 	_pencil_at = CACurrentMediaTime();
 	_touch = nil;
 	_clicks++;
-	[self releaseLater];
+	const CFTimeInterval now = CACurrentMediaTime();
+	if (now >= _released_at + PENCIL_GAP)	// Otherwise pencilDown isn't done yet
+		[self releaseAfter:MAX(PENCIL_END, _pressed_at + CLICK_DELAY - now)];
 }
 
 - (void)hoverPencil:(UIHoverGestureRecognizer *)g
@@ -836,6 +884,7 @@ static CGFloat distance(CGPoint a, CGPoint b)
 
 - (void)key:(UIKey *)key down:(BOOL)down
 {
+	KeyLog(down ? "UIKit down" : "UIKit up", (int)key.keyCode, (long)key.modifierFlags);
 	// Caps Lock locks in the old Mac's keyboard, so what counts is its light
 	const bool caps = key.modifierFlags & UIKeyModifierAlphaShift;
 	if (caps != _caps) {
@@ -843,8 +892,100 @@ static CGFloat distance(CGPoint a, CGPoint b)
 		CoreKey(MAC_CAPS_LOCK, caps);
 	}
 	const int code = mac_key(key.keyCode);
-	if (code >= 0)
-		[self code:code down:down];
+	if (code < 0)
+		return;
+	if (down) {
+		_told_at[(int)key.keyCode] = CACurrentMediaTime();
+		if (!is_modifier_usage((int)key.keyCode))
+			[self addModifiers:key.modifierFlags];
+	}
+	[self code:code down:down];
+	if (!down && !is_modifier_usage((int)key.keyCode))
+		[self removeModifiers];
+}
+
+// iPadOS keeps Command-A, C, V and others for itself, even without an Edit menu, and the view doesn't
+// see the key at all. So these say that they're ours. The rest comes as presses, like all other keys
+- (NSArray<UIKeyCommand *> *)keyCommands
+{
+	static NSArray<UIKeyCommand *> *commands;
+	if (commands == nil) {
+		NSMutableArray *a = [NSMutableArray array];
+		auto add = [a](NSString *keys, UIKeyModifierFlags flags) {
+			for (NSUInteger i = 0; i < keys.length; i++) {
+				UIKeyCommand *c = [UIKeyCommand keyCommandWithInput:[keys substringWithRange:NSMakeRange(i, 1)] modifierFlags:flags action:@selector(shortcut:)];
+				c.wantsPriorityOverSystemBehavior = YES;
+				[a addObject:c];
+			}
+		};
+		add(@"acvxzbiufgnopsqm,", UIKeyModifierCommand);
+		add(@"acvxzfgnops", UIKeyModifierCommand | UIKeyModifierShift);
+		add(@"acvxzfgnops", UIKeyModifierCommand | UIKeyModifierAlternate);
+		commands = a;
+	}
+	return commands;
+}
+
+- (void)shortcut:(UIKeyCommand *)command
+{
+	const unichar c = [command.input characterAtIndex:0];
+	[self tap:c == ',' ? 0x36 : 0x04 + c - 'a' flags:command.modifierFlags];
+}
+
+// In case iPadOS uses its own names for them all the same
+- (void)selectAll:(id)sender { [self tap:0x04 flags:UIKeyModifierCommand]; }
+- (void)copy:(id)sender { [self tap:0x06 flags:UIKeyModifierCommand]; }
+- (void)paste:(id)sender { [self tap:0x19 flags:UIKeyModifierCommand]; }
+- (void)cut:(id)sender { [self tap:0x1b flags:UIKeyModifierCommand]; }
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender
+{
+	return action == @selector(selectAll:) || action == @selector(copy:) || action == @selector(paste:) || action == @selector(cut:) ||
+		[super canPerformAction:action withSender:sender];
+}
+
+- (UIEditingInteractionConfiguration)editingInteractionConfiguration
+{
+	return UIEditingInteractionConfigurationNone;	// No undo or paste with three fingers
+}
+
+// A key whose own events don't come. USB code
+- (void)tap:(int)usage flags:(UIKeyModifierFlags)flags
+{
+	KeyLog("shortcut", usage, (long)flags);
+	const auto told = _told_at.find(usage);
+	if (told != _told_at.end() && told->second > CACurrentMediaTime() - 0.1)
+		return;							// It did come
+	const int code = mac_key((UIKeyboardHIDUsage)usage);
+	[self addModifiers:flags];
+	[self code:code down:YES];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.05 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		[self code:code down:NO];
+		[self removeModifiers];
+	});
+}
+
+// Those that the old Mac doesn't know about yet: iPadOS takes Command back when it shows its shortcuts
+- (void)addModifiers:(UIKeyModifierFlags)flags
+{
+	for (const auto &m : {std::make_pair(UIKeyModifierCommand, 0x37), std::make_pair(UIKeyModifierAlternate, 0x3a),
+						  std::make_pair(UIKeyModifierControl, 0x36), std::make_pair(UIKeyModifierShift, 0x38)})
+		if ((flags & m.first) && !_keys.count(m.second)) {
+			[self code:m.second down:YES];
+			_added.insert(m.second);
+		}
+}
+
+- (void)removeModifiers
+{
+	for (int m : _added)
+		[self code:m down:NO];
+	_added.clear();
+}
+
+- (void)isBack
+{
+	CoreClipboard();
 }
 
 // From the iPad's keyboard or the one on the screen
@@ -885,6 +1026,7 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	for (int code : _keys)
 		CoreKey(code, false);
 	_keys.clear();
+	_added.clear();
 	if (self.allKeysUp)
 		self.allKeysUp();
 }

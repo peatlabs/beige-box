@@ -43,7 +43,7 @@ targets:
         includes: [sigsegv.cpp]
         compilerFlags: -DBEIGEBOX_KEEPS_VARIABLES=1
       - path: ../../BasiliskII/src/dummy
-        includes: [scsi_dummy.cpp, clip_dummy.cpp, prefs_editor_dummy.cpp]
+        includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/slirp
         includes: ["*.c"]
     dependencies:

@@ -51,6 +51,8 @@ extern bool CoreCanZoom(void);
 extern void CoreZoom(bool in);
 extern bool CoreCanDragPicture(int x, int y);	// Is that where holding Space gets Photoshop's hand tool?
 
+extern void CoreClipboard(void);			// The app is in front again: is there something new to paste?
+
 extern void CoreSoundResume(void);			// After a phone call, for example
 
 /*

@@ -29,6 +29,11 @@
 - (BOOL)usesDisk:(NSString *)name;
 - (void)setDisk:(NSString *)name used:(BOOL)used;
 - (void)startUpFrom:(NSString *)name;
++ (unsigned long long)sizeOfDisk:(NSString *)name;
++ (NSArray<NSNumber *> *)largerSizesForDisk:(NSString *)name;	// MB. None if it can't be made larger
+// Replaces the disk with a larger one with the same files. progress and done come in the main thread;
+// progress returns NO to stop, and then done gets an empty string. Otherwise it gets an error or nil
++ (void)growDisk:(NSString *)name to:(int)mb progress:(BOOL (^)(double))progress done:(void (^)(NSString *error))done;
 
 @property (readonly) BOOL asleep;					// Its settings can't change then
 @property UIImage *picture;							// Of its screen, when it went to sleep

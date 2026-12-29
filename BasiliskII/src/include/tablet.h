@@ -14,7 +14,9 @@
 
 // In the old Mac's thread
 extern void TabletInstall(uint32 pb);	// While the old Mac starts, with a parameter block to use
-extern bool TabletInterrupt(void);		// Before mouse events. Returns whether the pen moves the pointer
+// Before mouse events, with the pointer's place on the screen. Returns whether the pen moves it
+extern bool TabletInterrupt(int x, int y, bool down);
+extern void TabletTick(void);			// 60 times a second
 
 // In any thread: 0 to 1, or less than 0 when something else moves the pointer
 extern void TabletPressure(float pressure);

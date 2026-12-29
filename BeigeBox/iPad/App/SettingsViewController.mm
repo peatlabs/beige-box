@@ -97,6 +97,55 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 	return a;
 }
 
+static NSString *size_name(unsigned long long bytes)
+{
+	const double mb = bytes / 1048576.0;
+	return mb >= 1000 ? [NSString stringWithFormat:@"%.2g GB", mb / 1024] : [NSString stringWithFormat:@"%.3g MB", mb];
+}
+
+- (UIMenu *)menuForDisk:(NSString *)d
+{
+	__weak SettingsViewController *weak = self;
+	Machine *m = _machine;
+	NSMutableArray *items = [NSMutableArray array];
+	[items addObject:[UIAction actionWithTitle:@"Start Up from This Disk" image:[UIImage systemImageNamed:@"power"] identifier:nil
+		handler:^(UIAction *) { [m startUpFrom:d]; [weak reload]; }]];
+	NSMutableArray *sizes = [NSMutableArray array];
+	for (NSNumber *mb in [Machine largerSizesForDisk:d])
+		[sizes addObject:[self choice:size_name(mb.unsignedLongLongValue << 20) chosen:NO do:^{ [weak grow:d to:mb.intValue]; }]];
+	if (sizes.count)
+		[items addObject:[UIMenu menuWithTitle:@"Make Larger" image:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right"]
+			identifier:nil options:0 children:sizes]];
+	return [UIMenu menuWithChildren:items];
+}
+
+// Nothing else can be done meanwhile
+- (void)grow:(NSString *)d to:(int)mb
+{
+	NSString *size = size_name((unsigned long long)mb << 20);
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Making “%@” larger", d]
+		message:@"Copying its files…" preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:@"Stop" style:UIAlertActionStyleCancel handler:nil]];
+	[self presentViewController:a animated:YES completion:^{
+		[Machine growDisk:d to:mb progress:^BOOL(double part) {
+			a.message = [NSString stringWithFormat:@"%@ %.0f%%", part < 0.5 ? @"Copying its files…" : @"Checking them…", part * 100];
+			return a.presentingViewController && !a.beingDismissed;	// Stop's handler would only run once it's gone
+		} done:^(NSString *error) {
+			void (^tell)(void) = ^{
+				[self reload];
+				if (error == nil)
+					ShowAlert([NSString stringWithFormat:@"The disk now has %@", size], @"Its files are the same.");
+				else if (error.length)
+					ShowAlert(@"The disk could not be made larger", error);
+			};
+			if (a.presentingViewController && !a.beingDismissed)
+				[a dismissViewControllerAnimated:YES completion:tell];
+			else	// Stop was pressed, so it's on its way out
+				dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), tell);
+		}];
+	}];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path
 {
 	Machine *m = _machine;
@@ -130,14 +179,26 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 	} else if (path.section == SECTION_DISKS && path.row < (NSInteger)_disks.count) {
 		NSString *d = _disks[path.row];
 		c.text = d;
-		c.secondaryText = path.row == 0 && [m usesDisk:d] ? @"Startup disk" : nil;
+		NSString *size = size_name([Machine sizeOfDisk:d]);
+		c.secondaryText = path.row == 0 && [m usesDisk:d] ? [@"Startup disk, " stringByAppendingString:size] : size;
 		c.image = [UIImage systemImageNamed:@"internaldrive"];
 		UISwitch *sw = [UISwitch new];
 		sw.on = [m usesDisk:d];
 		sw.accessibilityLabel = d;
 		__weak UISwitch *weak = sw;
 		[sw addAction:[UIAction actionWithHandler:^(UIAction *) { [m setDisk:d used:weak.on]; [self reload]; }] forControlEvents:UIControlEventValueChanged];
-		cell.accessoryView = sw;
+		UIButton *more = [UIButton buttonWithType:UIButtonTypeSystem];
+		[more setImage:[UIImage systemImageNamed:@"ellipsis.circle"] forState:UIControlStateNormal];
+		more.menu = [self menuForDisk:d];
+		more.showsMenuAsPrimaryAction = YES;
+		more.accessibilityLabel = [NSString stringWithFormat:@"More for %@", d];
+		const CGSize s = sw.intrinsicContentSize;
+		UIView *both = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 52 + s.width, 44)];
+		more.frame = CGRectMake(0, 0, 44, 44);
+		sw.frame = CGRectMake(52, (44 - s.height) / 2, s.width, s.height);
+		[both addSubview:more];
+		[both addSubview:sw];
+		cell.accessoryView = both;
 	} else if (path.section == SECTION_DISKS) {
 		c.text = _copying ? @"Copying…" : @"Add a Disk Image…";
 		c.textProperties.color = self.view.tintColor;
@@ -150,7 +211,12 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 		}
 	} else if (path.section == SECTION_MACHINE && path.row == 0) {
 		c.text = @"Memory";
-		for (NSNumber *mb in @[@14, @32, @64, @128])
+#ifdef BEIGEBOX_POWERPC
+		NSArray<NSNumber *> *sizes = @[@64, @128, @256, @512];
+#else
+		NSArray<NSNumber *> *sizes = @[@14, @32, @64, @128];
+#endif
+		for (NSNumber *mb in sizes)
 			[actions addObject:[self choice:[NSString stringWithFormat:@"%@ MB", mb] chosen:m.memory == mb.intValue do:^{ m.memory = mb.intValue; }]];
 		cell.accessoryView = [self popUp:actions];
 	} else if (path.section == SECTION_MACHINE) {
@@ -200,7 +266,7 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 		return nil;
 	NSString *d = _disks[path.row];
 	return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray *) {
-		return [UIMenu menuWithChildren:@[[self choice:@"Start Up from This Disk" chosen:NO do:^{ [self->_machine startUpFrom:d]; [self reload]; }]]];
+		return [self menuForDisk:d];
 	}];
 }
 

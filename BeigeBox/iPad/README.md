@@ -15,6 +15,10 @@ sound, a shared folder, and both serial ports as Core MIDI ports.
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
 choose them in an old Mac's settings, which copies them there.
 
+A disk that is too small can get larger: in the settings, tap ••• next to it, then Make Larger. Its
+files stay the same. This is for disks in the Mac OS Standard format (HFS) without partitions, and
+the iPad needs free space for the old and the new disk while it works.
+
 ## Several old Macs, and sleep
 
 The first screen shows your old Macs. Tap one to start it; + makes another. Each has its own name,
@@ -65,6 +69,13 @@ Beige Box's web proxy fetches today's web sites for the old Mac's browser and ma
 enough for it. Set the browser's HTTP proxy to 10.0.2.2, port 8765, or its automatic proxy
 configuration to `http://10.0.2.2:8765/proxy.pac`. Then `http://beigebox.local/` is a start page.
 
+## Copy and paste
+
+Text you copy on the iPad can be pasted in the old Mac, and the other way around. When you
+come back to Beige Box with new text from another app, iPadOS asks whether it may paste. To stop the
+question, set "Paste from Other Apps" to Allow for Beige Box in the iPad's Settings. Characters the
+old Mac doesn't have, such as emoji, turn into question marks.
+
 ## Apple Pencil
 
 The Pencil draws at once, without the wait a finger needs, and a hand on the screen is ignored
@@ -89,4 +100,4 @@ Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see 
   and raise `SLEEP_VERSION` in `main_ios.cpp`.
 - The web proxy is the Mac version's, `BeigeBox/Proxy/Proxy.swift`.
 
-Not there yet: clipboard, a CD drive that was tested, printing, Power Macs.
+Not there yet: pictures on the clipboard, a CD drive that was tested, printing, Power Macs.

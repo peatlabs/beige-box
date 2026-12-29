@@ -11,11 +11,12 @@
 
 /*
  *  Wacom's tablets came with a driver called ".Wacom". A program gets the address of a record from
- *  it (Status call 20), and looks there for the pressure whenever it wants to. The pen's position
- *  and its tip are the mouse and its button, as always.
+ *  it (Status call 20), and looks there for the pen whenever it wants to. The pen also moves the
+ *  mouse, and its tip is the mouse's button, as always.
  *
  *  There's no description of the record any more. These fields are the ones that Photoshop 4.0
- *  uses; the rest is 0.
+ *  (the pressure) and Painter 6 (the position, too) use; the rest is 0. Painter looks every
+ *  millisecond, and takes a sample if it's marked as new. Our tablet is as large as the screen.
  */
 
 #include <atomic>
@@ -32,11 +33,19 @@
 
 enum {
 	tabletPresent = 0x01,		// Byte, not 0
+	tabletFlags = 0x03,			// Byte, 0x04: new sample (the program clears it), 0x08: new area
 	tabletID = 0x24,			// 'TBLT'
+	tabletTool = 0x28,			// Byte, 0x10: pen, 0x30: eraser
 	tabletMaxPressure = 0x2a,	// Word
 	tabletPen = 0x34,			// Byte, 0x80: pen with pressure
 	tabletMinPressure = 0x35,	// Byte
+	tabletButtons = 0x3a,		// Word
 	tabletPressure = 0x3e,		// Word
+	tabletTime = 0x40,			// Long, ticks
+	tabletX = 0x44,				// Long
+	tabletY = 0x48,				// Long
+	tabletArea = 0x54,			// Words: left, top, right, bottom on the tablet
+	tabletScreenArea = 0x5c,	// Words: the same on the screen
 	SIZEOF_tablet = 0x100
 };
 
@@ -134,16 +143,55 @@ void TabletPressure(float pressure)
 	new_pressure = pressure < 0 ? -1 : 1 + (int)((pressure < 1 ? pressure : 1) * (MAX_PRESSURE - 1));
 }
 
-bool TabletInterrupt(void)
+// Programs read it when they start, so it has to be right before the pen is used
+static void update_area(void)
+{
+	const uint32 main_device = ReadMacInt32(0x8a4);
+	if (main_device == 0 || main_device == 0xffffffff)
+		return;
+	const uint32 bounds = ReadMacInt32(main_device) + 34;		// gdRect
+	const int height = ReadMacInt16(bounds + 4), width = ReadMacInt16(bounds + 6);
+	if (width != (int)ReadMacInt16(record + tabletArea + 4) || height != (int)ReadMacInt16(record + tabletArea + 6)) {
+		const int area[8] = {0, 0, width, height, 0, 0, width, height};
+		for (int i = 0; i < 8; i++)
+			WriteMacInt16(record + tabletArea + 2 * i, area[i]);
+		WriteMacInt8(record + tabletFlags, ReadMacInt8(record + tabletFlags) | 0x08);
+	}
+}
+
+bool TabletInterrupt(int x, int y, bool down)
 {
 	const int pressure = new_pressure;
 	// The check is for the time between a restart and TabletInstall()
-	if (pressure != old_pressure && record && ReadMacInt32(record + tabletID) == FOURCC('T','B','L','T')) {
-		WriteMacInt8(record + tabletPen, pressure < 0 ? 0 : 0x80);
-		WriteMacInt16(record + tabletPressure, pressure < 0 ? 0 : pressure);
-		old_pressure = pressure;
+	if (record && ReadMacInt32(record + tabletID) == FOURCC('T','B','L','T')) {
+		update_area();
+		// A sample when the tip goes up or down, too: that's how Painter tells one stroke from the next
+		const bool changed = pressure >= 0 && (x != (int32)ReadMacInt32(record + tabletX) || y != (int32)ReadMacInt32(record + tabletY) ||
+			down != (ReadMacInt16(record + tabletButtons) != 0));
+		if (pressure != old_pressure || changed) {
+			WriteMacInt8(record + tabletPen, pressure < 0 ? 0 : 0x80);
+			WriteMacInt8(record + tabletTool, pressure < 0 ? 0 : 0x10);
+			WriteMacInt16(record + tabletButtons, pressure >= 0 && down);
+			WriteMacInt16(record + tabletPressure, pressure < 0 ? 0 : pressure);
+			WriteMacInt32(record + tabletTime, ReadMacInt32(0x16a));
+			WriteMacInt32(record + tabletX, x);
+			WriteMacInt32(record + tabletY, y);
+			WriteMacInt8(record + tabletFlags, ReadMacInt8(record + tabletFlags) | 0x04);
+			old_pressure = pressure;
+		}
 	}
 	return pressure >= 0;
+}
+
+
+// Tablets go on sending while the pen is near. Painter needs that to notice when its tip goes up:
+// it asks the Mac for the button, which may change a little after our sample
+void TabletTick(void)
+{
+	if (new_pressure >= 0 && old_pressure >= 0 && record && ReadMacInt32(record + tabletID) == FOURCC('T','B','L','T')) {
+		WriteMacInt32(record + tabletTime, ReadMacInt32(0x16a));
+		WriteMacInt8(record + tabletFlags, ReadMacInt8(record + tabletFlags) | 0x04);
+	}
 }
 
 

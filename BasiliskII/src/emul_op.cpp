@@ -31,6 +31,9 @@
 #include "rsrc_patches.h"
 #include "xpram.h"
 #include "adb.h"
+#ifdef BEIGEBOX_TABLET
+#include "tablet.h"
+#endif
 #include "timer.h"
 #include "clip.h"
 #include "serial.h"
@@ -479,6 +482,10 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 					TimerInterrupt();
 #endif
 					VideoInterrupt();
+#ifdef BEIGEBOX_TABLET
+					TabletTick();
+					ClipTick();
+#endif
 
 					// Call DoVBLTask(0)
 					if (ROMVersion == ROM_VERSION_32) {

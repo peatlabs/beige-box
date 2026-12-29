@@ -58,6 +58,9 @@ struct TMDesc {
 	uint32 task;		// Mac address of associated TMTask
 	tm_time_t wakeup;	// Time this task is scheduled for execution
 	TMDesc *next;
+	// The program whose memory the task is in: the open file it runs from. 0 = none, or not known
+	uint16 owner_ref;
+	uint32 owner_file, owner_volume;
 };
 
 static TMDesc *tmDescList;
@@ -138,6 +141,47 @@ inline static TMDesc *find_desc(uint32 tm)
 		desc = desc->next;
 	}
 	return NULL;
+}
+
+
+/*
+ *  Some programs (MacSurf) quit without removing their tasks. Their memory is free then, and
+ *  once the next program is loaded there, the task would run whatever that has put in its place
+ */
+
+static uint32 open_file(uint16 ref, uint32 &volume)
+{
+	const uint32 fcbs = ReadMacInt32(0x34e);	// FCBSPtr
+	if (ref == 0 || ref % 94 != 2 || fcbs == 0 || fcbs == 0xffffffff || ref + 94 > ReadMacInt16(fcbs))
+		return 0;
+	volume = ReadMacInt32(fcbs + ref + 20);
+	return ReadMacInt32(fcbs + ref);			// 0 = closed
+}
+
+static void find_owner(TMDesc *desc)
+{
+	desc->owner_ref = 0;
+	const uint32 zone = ReadMacInt32(0x2aa), a5 = ReadMacInt32(0x904);	// ApplZone, CurrentA5
+	if (!HasMacStarted() || zone == ReadMacInt32(0x2a6) || desc->task < zone || desc->task >= a5)
+		return;
+	const uint16 ref = ReadMacInt16(0x900);		// CurApRefNum
+	desc->owner_file = open_file(ref, desc->owner_volume);
+	if (desc->owner_file)
+		desc->owner_ref = ref;
+}
+
+// Doesn't write to the task, as something else may be there by now
+static void remove_orphans(void)
+{
+	for (TMDesc *d = tmDescList; d; ) {
+		TMDesc *next = d->next;
+		uint32 volume = 0;
+		if (d->owner_ref && (open_file(d->owner_ref, volume) != d->owner_file || volume != d->owner_volume)) {
+			D(bug("Program of TimeTask %08lx has quit\n", d->task));
+			free_desc(d);
+		}
+		d = next;
+	}
 }
 
 
@@ -397,6 +441,7 @@ int16 InsTime(uint32 tm, uint16 trap)
 	else {
 		TMDesc *desc = new TMDesc;
 		desc->task = tm;
+		find_owner(desc);
 		desc->next = tmDescList;
 		tmDescList = desc;
 	}
@@ -746,12 +791,18 @@ static DWORD WINAPI timer_func(void *arg)
 #endif
 
 
+#ifdef BEIGEBOX_SPEED_TEST
+uint32 beigebox_timers[64][10], beigebox_timer_calls = 0;	// For the notes about a crash
+#endif
+
 /*
  *  Timer interrupt function (executed as part of 60Hz interrupt)
  */
 
 void TimerInterrupt(void)
 {
+	remove_orphans();
+
 	// Look for active TMTasks that have expired
 	tm_time_t now;
 	timer_current_time(now);
@@ -773,6 +824,13 @@ void TimerInterrupt(void)
 			uint32 addr = ReadMacInt32(tm + tmAddr);
 			if (addr) {
 				D(bug("Calling TimeTask %08lx, addr %08lx\n", tm, addr));
+#ifdef BEIGEBOX_SPEED_TEST
+				uint32 *last = beigebox_timers[beigebox_timer_calls++ % 64];
+				last[0] = tm;
+				last[1] = addr;
+				for (int j = 0; j < 8; j++)
+					last[j + 2] = ReadMacInt32(addr + j * 4);
+#endif
 				M68kRegisters r;
 				r.a[0] = addr;
 				r.a[1] = tm;
@@ -866,6 +924,7 @@ void TimerState(SavedState &s)
 		TMDesc *d = new TMDesc;
 		const int64 wakeup = std::max<int64>(now + left[i], 0);
 		d->task = tasks[i];
+		d->owner_ref = 0;
 		d->wakeup.tv_sec = wakeup / 1000000000;
 		d->wakeup.tv_nsec = wakeup % 1000000000;
 		d->next = tmDescList;

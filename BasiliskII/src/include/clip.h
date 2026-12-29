@@ -27,5 +27,8 @@ extern void ClipExit(void);
 extern void ZeroScrap();
 extern void PutScrap(uint32 type, void *scrap, int32 length);
 extern void GetScrap(void **handle, uint32 type, int32 offset);
+#ifdef BEIGEBOX_TABLET
+extern void ClipTick(void);			// Beige Box for iPad: 60 times a second
+#endif
 
 #endif
