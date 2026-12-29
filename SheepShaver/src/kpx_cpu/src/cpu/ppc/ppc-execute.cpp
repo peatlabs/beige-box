@@ -1224,12 +1224,30 @@ static uint64 muldiv64(uint64 a, uint32 b, uint32 c)
 	return res.ll;
 }
 
+#ifdef BEIGEBOX_SLEEP
+#include "saved_state.h"
+
+// The iPad may have restarted, but the old Mac's clock never goes back
+static uint64 timebase_offset = 0;			// Microseconds
+
+void TimebaseState(SavedState &s)
+{
+	const uint64 now = GetTicks_usec() + timebase_offset;
+	uint64 then = now;
+	s.value(then);
+	if (s.loading)
+		timebase_offset += then - now;
+}
+#else
+static const uint64 timebase_offset = 0;
+#endif
+
 static inline uint64 get_tb_ticks(void)
 {
 	uint64 ticks;
 #ifdef SHEEPSHAVER
 	const uint32 TBFreq = TimebaseSpeed;
-	ticks = muldiv64(GetTicks_usec(), TBFreq, 1000000);
+	ticks = muldiv64(GetTicks_usec() + timebase_offset, TBFreq, 1000000);
 #else
 	const uint32 TBFreq = 25 * 1000 * 1000; // 25 MHz
 	ticks = muldiv64((uint64)clock(), TBFreq, CLOCKS_PER_SEC);

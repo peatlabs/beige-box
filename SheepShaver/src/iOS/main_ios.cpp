@@ -35,6 +35,8 @@
 #include "xpram.h"
 #include "ios_core.h"
 #include "reset_variables.h"
+#include "saved_state.h"
+#include "sleep_ios.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -43,6 +45,7 @@ extern std::string UserPrefsPath;
 extern void emul_ppc(uint32 start);
 extern void init_emul_ppc(void);
 extern void exit_emul_ppc(void);
+extern void resume_emul_ppc(void);
 extern sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
 
 // The old Mac's addresses
@@ -352,6 +355,95 @@ CoreUse::~CoreUse()
 
 
 /*
+ *  Sleep (see sleep_ios.cpp)
+ */
+
+// Not in saved_state.h, as Basilisk II has other parts
+extern void TimebaseState(SavedState &s);
+extern void MacOSUtilState(SavedState &s);
+extern void NameRegistryState(SavedState &s);
+extern void VideoGuestState(SavedState &s);
+extern void SerialDriverState(SavedState &s);
+
+static const uint32 STATE_VERSION = 1;		// To be changed with everything in here and in SheepShaver's parts
+
+static bool wake = false;
+static uint64 rom_sum;						// Of the ROM with this version's patches, and our procedures
+
+// Much of the memory is empty, and the file would be as large as all of it
+static void memory_state(SavedState &s, uint32 address, uint32 size)
+{
+	const uint32 PAGE = 4096;
+	uint8 *p = Mac2HostAddr(address);
+	const uint32 count = size / PAGE;
+	std::string used(count, 0);
+	for (uint32 i = 0; i < count; i++) {
+		const uint8 *q = p + i * PAGE;
+		used[i] = q[0] != 0 || memcmp(q, q + 1, PAGE - 1) != 0;
+	}
+	const std::string now = used;
+	s.text(used);
+	if (used.size() != count)
+		s.ok = false;
+	for (uint32 i = 0; i < count && s.ok; ) {
+		uint32 n = i + 1;
+		while (n < count && used[n] == used[i])
+			n++;
+		if (used[i])
+			s.bytes(p + i * PAGE, (n - i) * PAGE);
+		else
+			for (uint32 j = i; j < n; j++)
+				if (now[j])
+					memset(p + j * PAGE, 0, PAGE);
+		i = n;
+	}
+}
+
+// Procedures from now on come after those that the old Mac may know. The few that are made when
+// they are first needed (BUILD_SHEEPSHAVER_PROCEDURE) are made again
+void SheepMem::State(SavedState &s)
+{
+	s.same(data);							// Nothing temporary is in use
+	s.value(proc);
+	memory_state(s, base, size / 2);		// Between them is the empty page, which is read-only
+	memory_state(s, zero_page + page_size, size / 2 - page_size);
+}
+
+// Of the procedures that every start makes
+uint64 SheepMem::Sum(void)
+{
+	return SleepSum(Mac2HostAddr(base), proc - base);
+}
+
+void OldMacState(SavedState &s)
+{
+	s.same(STATE_VERSION);
+	s.same(RAMSize);
+	s.same(rom_sum);
+	if (!s.ok)
+		return;
+	uint32 flags = InterruptFlags & ~(INTFLAG_AUDIO | INTFLAG_ETHER);	// Those come from the host
+	s.value(flags);
+	memory_state(s, 0, 0x3000);
+	memory_state(s, RAMBase, RAMSize);
+	memory_state(s, KernelDataAddr, KERNEL_AREA_SIZE);
+	memory_state(s, sig_stack, SIG_STACK_SIZE);
+	SheepMem::State(s);
+	s.bytes(XPRAM, XPRAM_SIZE);
+	void (*const parts[])(SavedState &) = {
+		MacOSUtilState, NameRegistryState, VideoState, VideoDeviceState, VideoGuestState, SonyState, DiskState,
+		CDROMState, SCSIState, ExtFSState, TimerState, MicrosecondsState, TimebaseState, ADBState, SerialDriverState,
+		SerialState, EtherState, EtherDeviceState, AudioState, AudioDeviceState, ScrollState, TabletState, CPUState
+	};
+	for (auto part : parts)
+		if (s.ok)
+			part(s);
+	if (s.loading && s.ok)
+		SetInterruptFlag(flags | INTFLAG_VIA);
+}
+
+
+/*
  *  Start and end
  */
 
@@ -403,6 +495,15 @@ static void *emul_func(void *)
 	if (!load_rom() || !InitAll(NULL))
 		QuitEmulator();
 	vm_protect(ROMBaseHost, ROM_AREA_SIZE, VM_PAGE_READ);
+	rom_sum = SleepSum(ROMBaseHost, ROM_AREA_SIZE, SheepMem::Sum());
+	init_emul_ppc();
+	if (wake) {
+		const char *problem = SleepWakeUp();
+		if (problem) {
+			ErrorAlert(problem);
+			QuitEmulator();
+		}
+	}
 	AppMIDIReady();
 
 	pthread_attr_t attr;
@@ -418,13 +519,15 @@ static void *emul_func(void *)
 	emul_thread = mach_thread_self();
 	speed_thread_active = pthread_create(&speed_thread, NULL, speed_func, NULL) == 0;
 #endif
-	init_emul_ppc();
-	emul_ppc(ROMBase + 0x310000);
+	if (wake)
+		resume_emul_ppc();
+	else
+		emul_ppc(ROMBase + 0x310000);
 	QuitEmulator();
 	return NULL;
 }
 
-void CoreStart(const char *prefs_path, const char *, bool)
+void CoreStart(const char *prefs_path, const char *path, bool wake_it)
 {
 	exit_emul_ppc();				// The last old Mac's: it was still in use in QuitEmulator()
 	if (memory)
@@ -435,6 +538,8 @@ void CoreStart(const char *prefs_path, const char *, bool)
 	threads_cancel = tick_thread_active = nvram_thread_active = false;
 	tick_inhibit = false;
 	last_error.clear();
+	SleepReset(path);
+	wake = wake_it;
 #ifdef BEIGEBOX_SPEED_TEST
 	speed_thread_active = false;
 	beigebox_timer_calls = 0;
@@ -454,6 +559,7 @@ void CoreStart(const char *prefs_path, const char *, bool)
 void QuitEmulator(void)
 {
 	pthread_mutex_lock(&use_lock);
+	const bool was_running = running;
 	running = false;
 	pthread_mutex_unlock(&use_lock);
 	threads_cancel = true;
@@ -469,7 +575,14 @@ void QuitEmulator(void)
 	// CoreStart() frees its memory: until then, the app may draw the screen
 	SysExit();
 	PrefsExit();
-	AppMacEnded(last_error.empty() ? CORE_SHUT_DOWN : CORE_FAILED, last_error.empty() ? NULL : last_error.c_str());
+	if (was_running && !SleepWorked())	// It has nothing to go back to now
+		SleepForget();
+	if (SleepWorked())
+		AppMacEnded(CORE_ASLEEP, NULL);
+	else if (last_error.empty())
+		AppMacEnded(CORE_SHUT_DOWN, NULL);
+	else
+		AppMacEnded(wake && !was_running ? CORE_DID_NOT_WAKE : CORE_FAILED, last_error.c_str());
 	pthread_exit(NULL);
 }
 
@@ -483,18 +596,6 @@ void Dump68kRegs(M68kRegisters *r)
 // For prefs.cpp: the Mac's versions change its menus
 void prefs_init(void) {}
 void prefs_exit(void) {}
-
-
-/*
- *  Not here yet
- */
-
-bool CoreCanWake(const char *, const char *) { return false; }
-void CoreSleep(void) { AppSleepFailed("Power Macs can't sleep yet. Shut it down instead."); }
-bool CoreCancelSleep(void) { return true; }
-bool CoreSleepAndWait(double) { return false; }
-void CoreRemember(void) {}
-void CoreTurnOff(void) { exit(0); }
 
 
 /*

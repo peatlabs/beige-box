@@ -35,6 +35,7 @@
 #include "user_strings.h"
 #include "version.h"
 #include "thunks.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -1144,3 +1145,28 @@ int16 VideoDoDriverIO(uint32 spaceID, uint32 commandID, uint32 commandContents, 
 	else
 		return IOCommandIsComplete(commandID, err);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void VideoState(SavedState &s)
+{
+	s.part(FOURCC('V','I','D',' '));
+	s.value(cur_mode);
+	if (cur_mode < 0 || cur_mode >= (int)(sizeof(VModes) / sizeof(VModes[0]))) {
+		s.ok = false;
+		return;
+	}
+	s.same(VModes[cur_mode].viXsize);
+	s.same(VModes[cur_mode].viYsize);
+	s.same(VModes[cur_mode].viAppleMode);
+	s.values(mac_pal, mac_gamma, save_conf_id, save_conf_mode, startup_id);
+	s.values(iocic_tvect, vslnewis_tvect, vsldisposeis_tvect, vsldois_tvect, nqdmisc_tvect);
+	bool opened = private_data != NULL;
+	s.value(opened);
+	if (opened) {
+		if (private_data == NULL)
+			private_data = new VidLocals;
+		s.value(*private_data);
+	}
+}
+#endif

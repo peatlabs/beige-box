@@ -24,6 +24,7 @@
 #include "video.h"
 #include "video_defs.h"
 #include "ios_core.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -169,6 +170,16 @@ void VideoFree(void)
 {
 	std::vector<uint8>().swap(shown);
 	std::vector<uint32_t>().swap(pixels);
+}
+
+// After VideoState(), which knows the mode and the colors
+void VideoDeviceState(SavedState &s)
+{
+	if (s.loading) {
+		open_screen();
+		video_set_palette();
+	}
+	s.bytes(CoreFrameBuffer, VModes[cur_mode].viRowBytes * VModes[cur_mode].viYsize);
 }
 
 void VideoVBL(void)

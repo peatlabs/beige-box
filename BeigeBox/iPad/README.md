@@ -13,8 +13,8 @@ sound, a shared folder, and both serial ports as Core MIDI ports.
    (`DEVELOPMENT_TEAM = XXXXXXXXXX`; Git ignores it). Then choose your iPad in Xcode and run.
 
 The project has two apps. Beige Box is the one described here. Beige Box PPC is a test with SheepShaver,
-for Mac OS 8.6 on a Power Mac: the same app with a PowerPC emulator, and without Sleep. What's
-different in it is in `PowerPC.xcconfig`. Choose the app at the top of Xcode's window.
+for Mac OS 8.6 on a Power Mac: the same app with a PowerPC emulator. What's different in it is in
+`PowerPC.xcconfig`. Choose the app at the top of Xcode's window.
 
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
 choose them in an old Mac's settings, which copies them there.
@@ -101,7 +101,8 @@ Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see 
   values back.
 - For sleep, each part has a function that saves and loads its variables (`saved_state.h`). If you
   add a variable the old Mac depends on, such as the address of a routine you patched, add it there
-  and raise `SLEEP_VERSION` in `main_ios.cpp`.
+  and raise `SLEEP_VERSION` in `sleep_ios.cpp`, or for the Power Mac `STATE_VERSION` in SheepShaver's
+  `main_ios.cpp`.
 - The web proxy is the Mac version's, `BeigeBox/Proxy/Proxy.swift`.
 
 Not there yet: pictures on the clipboard, a CD drive that was tested, printing, Power Macs.

@@ -27,6 +27,7 @@
 #include "user_strings.h"
 #include "emul_op.h"
 #include "thunks.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -366,3 +367,11 @@ void PatchNameRegistry(void)
 	// Main routine must be executed in PPC mode
 	ExecuteNative(NATIVE_PATCH_NAME_REGISTRY);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void NameRegistryState(SavedState &s)
+{
+	s.values(rcec_tvect, rpc_tvect);
+}
+#endif

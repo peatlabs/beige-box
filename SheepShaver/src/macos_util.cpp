@@ -29,6 +29,7 @@
 #include "macos_util.h"
 #include "thunks.h"
 #include "prefs.h"
+#include "saved_state.h"
 #include <algorithm>
 
 #define DEBUG 0
@@ -514,3 +515,12 @@ void Mac_sysfree(uint32 addr)
 {
 	DisposePtr(addr);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void MacOSUtilState(SavedState &s)
+{
+	s.part(FOURCC('U','T','I','L'));
+	s.values(cu_tvect, gsl_tvect, fs_tvect, nps_tvect, d_tvect);
+}
+#endif

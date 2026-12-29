@@ -506,12 +506,21 @@ void powerpc_registers::interrupt_copy(powerpc_registers &oregs, powerpc_registe
 	}
 }
 
+#ifdef BEIGEBOX_SLEEP
+extern volatile bool SleepWanted;			// See saved_state.h
+extern void SleepNow(bool outermost);
+#endif
+
 bool powerpc_cpu::check_spcflags()
 {
 	if (spcflags().test(SPCFLAG_CPU_EXEC_RETURN)) {
 		spcflags().clear(SPCFLAG_CPU_EXEC_RETURN);
 		return false;
 	}
+#ifdef BEIGEBOX_SLEEP
+	if (SleepWanted)
+		SleepNow(execute_depth == 1);
+#endif
 #ifdef SHEEPSHAVER
 	if (spcflags().test(SPCFLAG_CPU_HANDLE_INTERRUPT)) {
 		spcflags().clear(SPCFLAG_CPU_HANDLE_INTERRUPT);

@@ -31,6 +31,7 @@
 #include "ether.h"
 #include "ether_defs.h"
 #include "macos_util.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -1745,4 +1746,19 @@ EthernetPacket::~EthernetPacket()
 }
 #else
 void EtherResetCachedAllocation() { }
+#endif
+
+
+#ifdef BEIGEBOX_SLEEP
+void EtherState(SavedState &s)
+{
+	s.part(FOURCC('E','T','H','R'));
+	s.values(dlpi_stream_list, ether_driver_opened, hardware_address, ether_packet, n_ether_packets);
+	s.values(allocb_tvect, freemsg_tvect, copyb_tvect, dupmsg_tvect, getq_tvect, putq_tvect, putnext_tvect);
+	s.values(putnextctl1_tvect, canputnext_tvect, qreply_tvect, flushq_tvect, msgdsize_tvect, otenterint_tvect);
+	s.values(otleaveint_tvect, mi_open_comm_tvect, mi_close_comm_tvect, mi_next_ptr_tvect);
+#ifdef USE_ETHER_FULL_DRIVER
+	s.value(ether_dispatch_packet_tvect);
+#endif
+}
 #endif

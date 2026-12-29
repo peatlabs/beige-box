@@ -128,6 +128,10 @@ public:
 	static uint32 Reserve(uint32 size);
 	static void Release(uint32 size);
 	static uint32 ReserveProc(uint32 size);
+#ifdef BEIGEBOX_SLEEP
+	static void State(class SavedState &s);
+	static uint64 Sum(void);
+#endif
 	friend class SheepVar;
 };
 

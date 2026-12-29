@@ -32,6 +32,7 @@
 #include "cpu/ppc/ppc-operations.hpp"
 #include "cpu/ppc/ppc-instructions.hpp"
 #include "thunks.h"
+#include "saved_state.h"
 
 // Used for NativeOp trampolines
 #include "video.h"
@@ -176,6 +177,10 @@ public:
 
 	// Handle MacOS interrupt
 	void interrupt(uint32 entry);
+
+#ifdef BEIGEBOX_SLEEP
+	void state(SavedState &s);
+#endif
 
 	// Make sure the SIGSEGV handler can access CPU registers
 	friend sigsegv_return_t sigsegv_handler(sigsegv_info_t *sip);
@@ -964,6 +969,27 @@ void emul_ppc(uint32 entry)
 	// start emulation loop and enable code translation or caching
 	ppc_cpu->execute(entry);
 }
+
+#ifdef BEIGEBOX_SLEEP
+void sheepshaver_cpu::state(SavedState &s)
+{
+	s.part(FOURCC('P','P','C',' '));
+	for (int i = 0; i < 32; i++)
+		s.values(gpr(i), fpr_dw(i), vr(i));
+	s.values(cr(), xer(), vscr(), vrsave(), fpscr(), lr(), ctr(), pc());
+}
+
+void CPUState(SavedState &s)
+{
+	ppc_cpu->state(s);
+}
+
+// After CPUState() has loaded it
+void resume_emul_ppc(void)
+{
+	ppc_cpu->execute();
+}
+#endif
 
 /*
  *  Handle PowerPC interrupt

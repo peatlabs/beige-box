@@ -94,7 +94,7 @@ targets:
         includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/iOS
         name: iOS (shared)
-        includes: [clip_ios.mm, audio_ios.cpp, sys_ios.cpp, dns_ios.cpp, serial_link_ios.cpp]
+        includes: [clip_ios.mm, audio_ios.cpp, sys_ios.cpp, dns_ios.cpp, serial_link_ios.cpp, sleep_ios.cpp]
       - path: ../../BasiliskII/src
         name: src (shared)
         includes: [scroll_wheel.cpp, tablet.cpp]

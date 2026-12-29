@@ -21,6 +21,7 @@
 #include "scroll_wheel.h"
 #include "slot_rom.h"
 #include "appearance_theme.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -354,3 +355,14 @@ void VideoGNEFilter(M68kRegisters *r)
 	}
 	busy = false;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void VideoGuestState(SavedState &s)
+{
+	s.part(FOURCC('G','U','S','T'));
+	s.values(SlotROMTrackControl, SlotROMGetMouse, SlotROMTestControlProc);
+	s.values(filter_proc, resize_proc, new_desk_proc, copy_desk_proc, set_desk_proc, alert_volume_proc);
+	s.values(next_filter, installed, quiet_ticks, busy, key_pattern, normal_pattern, alert_volume_set);
+}
+#endif

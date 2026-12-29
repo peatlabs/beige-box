@@ -23,6 +23,7 @@
 #include "macos_util.h"
 #include "serial.h"
 #include "serial_defs.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -313,3 +314,13 @@ void SerialInterrupt(void)
 		}
 	}
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void SerialDriverState(SavedState &s)
+{
+	s.value(iocic_tvect);
+	for (int i = 0; i < 2; i++)
+		s.value(the_serd_port[i]->dt_store);
+}
+#endif

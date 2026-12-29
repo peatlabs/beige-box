@@ -14,9 +14,6 @@
 
 #include "../../../BasiliskII/src/iOS/config.h"
 
-// Not here yet
-#undef BEIGEBOX_SLEEP
-
 #define EMULATED_PPC 1
 
 // The PowerPC's arithmetic uses these
