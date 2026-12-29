@@ -44,6 +44,7 @@ using std::vector;
 #include "sys.h"
 #include "prefs.h"
 #include "sony.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -558,3 +559,15 @@ void SonyInterrupt(void)
 
 	mount_mountable_volumes();
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void SonyState(SavedState &s)
+{
+	s.part(FOURCC('S','O','N','Y'));
+	s.value(acc_run_called);
+	s.same((int)drives.size());
+	for (drive_vec::iterator info = drives.begin(); s.ok && info != drives.end(); ++info)
+		s.values(info->num, info->to_be_mounted, info->read_only, info->status);
+}
+#endif

@@ -26,6 +26,7 @@
 #include "main.h"
 #include "macos_util.h"
 #include "modern_look.h"
+#include "saved_state.h"
 #include "slot_rom.h"
 
 
@@ -1365,3 +1366,23 @@ void ModernLookAfter(M68kRegisters *r)
 	else if (message == wCalcRgns && get_window(p, variant, win))
 		round_corners(win, r);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+static void handles_state(SavedState &s, std::set<uint32> &handles)
+{
+	std::vector<uint32> list(handles.begin(), handles.end());
+	s.list(list);
+	if (s.loading)
+		handles = std::set<uint32>(list.begin(), list.end());
+}
+
+// Also without the look: our code is in front of FrameRoundRect either way
+void ModernLookState(SavedState &s)
+{
+	s.part(FOURCC('L','O','O','K'));
+	s.values(block, saved_clip, corner, shape, desk_clip, active, redraws, round_rect);
+	handles_state(s, buttons);
+	handles_state(s, default_buttons);
+}
+#endif

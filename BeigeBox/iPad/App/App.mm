@@ -44,24 +44,71 @@ void AppWarning(const char *text)
 
 void AppMIDIReady(void)
 {
-	dispatch_async(dispatch_get_main_queue(), ^{ [Machine.shared loadMIDIConnections]; });
+	dispatch_async(dispatch_get_main_queue(), ^{ [Machine.running loadMIDIConnections]; });
 }
 
-void AppMacEnded(const char *error)
+static void show_launcher(void)
 {
-	NSString *s = error ? @(error) : @"It is now safe to close Beige Box. To use the old Mac again, open the app again.";
-	NSString *title = error ? @"The old Mac could not go on" : @"The old Mac is shut down";
+	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:[LauncherViewController new]];
+	[main_window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+	main_window.rootViewController = n;
+}
+
+void StartMachine(Machine *m)
+{
+	if (Machine.running)
+		return;
+	Machine *other = m.sleeperWithSameDisk;
+	if (other && !m.asleep) {
+		ShowAlert([NSString stringWithFormat:@"“%@” is asleep and has the same disk", other.name],
+			@"It would lose what it was doing. Wake it up and shut it down first, or choose another disk in the settings.");
+		return;
+	}
+	// The old Mac's screen lies on its side, below our bar, and fills the iPad
+	const CGSize s = main_window.windowScene.screen.bounds.size;
+	if (![m start:CGSizeMake(MAX(s.width, s.height), MIN(s.width, s.height) - HEADER_HEIGHT)]) {
+		ShowAlert(@"The old Mac could not start", @"Beige Box could not save its settings. Is the iPad full?");
+		return;
+	}
+	main_window.rootViewController = [ScreenViewController new];
+}
+
+static void did_not_wake(Machine *m, NSString *why)
+{
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"“%@” could not wake up", m.name]
+		message:[why stringByAppendingString:@" You can start it up instead. What you hadn't saved in its programs is lost then."]
+		preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:@"Leave It Asleep" style:UIAlertActionStyleCancel handler:nil]];
+	[a addAction:[UIAlertAction actionWithTitle:@"Start Up" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *) {
+		[m forgetSleep];
+		StartMachine(m);
+	}]];
+	[TopViewController() presentViewController:a animated:YES completion:nil];
+}
+
+void AppSleepFailed(const char *error)
+{
+	NSString *s = @(error);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if ([main_window.rootViewController isKindOfClass:ScreenViewController.class])
+			[(ScreenViewController *)main_window.rootViewController sleepFailed:s];
+	});
+}
+
+void AppMacEnded(CoreEnd how, const char *error)
+{
+	NSString *s = error ? @(error) : nil;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		UIApplication.sharedApplication.idleTimerDisabled = NO;
-		// It can't start twice in one go, so the app has to end, too
-		UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:s preferredStyle:UIAlertControllerStyleAlert];
-		[a addAction:[UIAlertAction actionWithTitle:@"Close Beige Box" style:UIAlertActionStyleDefault handler:^(UIAlertAction *) { exit(0); }]];
-		UIViewController *root = main_window.rootViewController;
-		void (^show)(void) = ^{ [root presentViewController:a animated:YES completion:nil]; };
-		if (root.presentedViewController)
-			[root dismissViewControllerAnimated:NO completion:show];
-		else
-			show();
+		Machine *m = Machine.running;
+		[Machine ended];
+		if (how == CORE_SHUT_DOWN || how == CORE_FAILED)
+			m.picture = nil;
+		show_launcher();
+		if (how == CORE_FAILED)
+			ShowAlert(@"The old Mac could not go on", s);
+		else if (how == CORE_DID_NOT_WAKE)
+			did_not_wake(m, s);
 	});
 }
 
@@ -87,6 +134,13 @@ void AppMacEnded(const char *error)
 	return YES;
 }
 
+// Swiping the app away is fine, too
+- (void)applicationWillTerminate:(UIApplication *)app
+{
+	MIDIPanic();
+	CoreSleepAndWait(4);
+}
+
 // The iPad's menu bar gets one menu. The standard ones go, because their shortcuts
 // (Command-C, Command-W, Command-Q...) belong to the old Mac
 - (void)buildMenuWithBuilder:(id<UIMenuBuilder>)builder
@@ -101,6 +155,7 @@ void AppMacEnded(const char *error)
 		[UICommand commandWithTitle:@"Touch Works Like a Trackpad" image:nil action:@selector(toggleTrackpad) propertyList:nil],
 		[UICommand commandWithTitle:@"MIDI Connections…" image:nil action:@selector(showMIDI) propertyList:nil],
 		[UICommand commandWithTitle:@"Stop All MIDI Notes" image:nil action:@selector(stopNotes) propertyList:nil],
+		[UICommand commandWithTitle:@"Sleep" image:nil action:@selector(putToSleep) propertyList:nil],
 		[UICommand commandWithTitle:@"Shut Down…" image:nil action:@selector(shutDown) propertyList:nil],
 		[UICommand commandWithTitle:@"Turn Off…" image:nil action:@selector(turnOff) propertyList:nil],
 	]];
@@ -120,13 +175,17 @@ void AppMacEnded(const char *error)
 {
 	self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
 	main_window = self.window;
-	self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[StartViewController new]];
+	show_launcher();
 	[self.window makeKeyAndVisible];
 }
 
 - (void)sceneDidEnterBackground:(UIScene *)scene
 {
-	CoreSavePRAM();		// iPadOS may end the app later without a word
+	// iPadOS may end the app later without a word
+	CoreSavePRAM();
+	CoreRemember();
+	if ([self.window.rootViewController isKindOfClass:ScreenViewController.class])
+		[(ScreenViewController *)self.window.rootViewController keepPicture];
 }
 
 @end

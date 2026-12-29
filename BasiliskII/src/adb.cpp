@@ -33,6 +33,7 @@
 #include "prefs.h"
 #include "video.h"
 #include "adb.h"
+#include "saved_state.h"
 #ifdef BEIGEBOX_TABLET
 #include "tablet.h"
 #endif
@@ -495,3 +496,16 @@ void ADBInterrupt(void)
 	WriteMacInt32(tmp_data, 0);
 	WriteMacInt32(tmp_data + 4, 0);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void ADBState(SavedState &s)
+{
+	s.part(FOURCC('A','D','B',' '));
+	B2_lock_mutex(mouse_lock);
+	s.values(mouse_x, mouse_y, old_mouse_x, old_mouse_y, mouse_button, old_mouse_button, relative_mouse);
+	s.values(key_states, key_buffer, key_read_ptr, key_write_ptr, button_buffer, button_read_ptr, button_write_ptr);
+	s.values(mouse_reg_3, key_reg_2, key_reg_3, m_keyboard_type);
+	B2_unlock_mutex(mouse_lock);
+}
+#endif

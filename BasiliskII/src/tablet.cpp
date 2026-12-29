@@ -25,6 +25,7 @@
 #include "main.h"
 #include "macos_util.h"
 #include "tablet.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -144,3 +145,12 @@ bool TabletInterrupt(void)
 	}
 	return pressure >= 0;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void TabletState(SavedState &s)
+{
+	s.part(FOURCC('T','B','L','T'));
+	s.values(record, old_pressure);
+}
+#endif

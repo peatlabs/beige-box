@@ -30,6 +30,7 @@
 #include "emul_op.h"
 #include "main.h"
 #include "audio.h"
+#include "saved_state.h"
 #include "audio_defs.h"
 #include "user_strings.h"
 #include "cdrom.h"
@@ -831,3 +832,12 @@ int16 SoundInClose(uint32 pb, uint32 dce)
 	D(bug("SoundInClose\n"));
 	return noErr;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void AudioState(SavedState &s)
+{
+	s.part(FOURCC('S','N','D',' '));
+	s.values(AudioStatus, open_count, audio_data, AudioAvailable, SoundInSource, SoundInPlaythrough, SoundInGain);
+}
+#endif

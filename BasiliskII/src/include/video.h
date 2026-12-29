@@ -254,6 +254,10 @@ public:
 	
 	// Called by the video driver to set the gamma table
 	virtual void set_gamma(uint8 *gamma, int num) = 0;
+
+#ifdef BEIGEBOX_SLEEP
+	void save_state(class SavedState &s);
+#endif
 };
 
 // Vector of pointers to available monitor descriptions, filled by VideoInit()

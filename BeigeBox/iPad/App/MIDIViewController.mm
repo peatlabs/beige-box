@@ -103,7 +103,7 @@
 		__weak UISwitch *weak = sw;
 		[sw addAction:[UIAction actionWithHandler:^(UIAction *) {
 			MIDIBridgeConnect(MIDIPortBridge[section / 2], section % 2, p.id, name.UTF8String, weak.on);
-			[Machine.shared saveMIDIConnections];
+			[Machine.running saveMIDIConnections];
 			[self look];
 		}] forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = sw;

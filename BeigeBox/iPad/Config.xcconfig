@@ -23,6 +23,7 @@ CLANG_CXX_LANGUAGE_STANDARD = gnu++17
 CLANG_ENABLE_OBJC_ARC = YES
 CLANG_ENABLE_MODULES = NO
 GCC_C_LANGUAGE_STANDARD = gnu99
+SWIFT_VERSION = 5.0
 // The emulator needs these to be right, not only to be fast. Without optimization it's too slow to use
 GCC_OPTIMIZATION_LEVEL = 2
 OTHER_CFLAGS = -fwrapv -fno-strict-aliasing

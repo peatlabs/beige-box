@@ -70,6 +70,7 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_
 @property (copy) void (^allKeysUp)(void);
 - (void)code:(int)code down:(BOOL)down;
 - (void)letGo;
+@property (readonly) UIImage *image;
 @end
 
 @implementation ScreenView {
@@ -194,6 +195,11 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_
 	CGImageRelease(image);
 	CGDataProviderRelease(provider);
 	CFRelease(data);
+}
+
+- (UIImage *)image
+{
+	return _picture.contents ? [UIImage imageWithCGImage:(__bridge CGImageRef)_picture.contents] : nil;
 }
 
 - (void)layoutSubviews
@@ -892,7 +898,9 @@ static CGFloat distance(CGPoint a, CGPoint b)
 
 @implementation ScreenViewController {
 	ScreenView *_screen;
-	UIButton *_handle, *_keyboard_button;
+	UIView *_header;
+	UIButton *_keyboard_button;
+	BOOL _ending;
 	KeyboardView *_keyboard;
 	NSLayoutConstraint *_keyboard_height, *_keyboard_hidden;
 }
@@ -903,6 +911,9 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	_screen = [ScreenView new];
 	self.view.backgroundColor = UIColor.blackColor;
 	[self.view addSubview:_screen];
+	_header = [UIView new];
+	_header.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:_header];
 
 	// The keyboard comes up from below. The old Mac's screen gets the rest
 	_keyboard = [KeyboardView new];
@@ -913,7 +924,11 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	NSLayoutConstraint *shown = [_keyboard.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor];
 	shown.priority = UILayoutPriorityDefaultHigh;
 	[NSLayoutConstraint activateConstraints:@[
-		[_screen.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+		[_header.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+		[_header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+		[_header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		[_header.heightAnchor constraintEqualToConstant:HEADER_HEIGHT],
+		[_screen.topAnchor constraintEqualToAnchor:_header.bottomAnchor],
 		[_screen.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[_screen.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 		[_screen.bottomAnchor constraintEqualToAnchor:_keyboard.topAnchor],
@@ -936,54 +951,101 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	[super viewDidLoad];
 	UIApplication.sharedApplication.idleTimerDisabled = YES;
 
-	// A small handle at the edge has the same menu as the iPad's menu bar
-	UIButtonConfiguration *c = UIButtonConfiguration.grayButtonConfiguration;
-	c.image = [UIImage systemImageNamed:@"ellipsis"];
-	c.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-	c.contentInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
-	_handle = [UIButton buttonWithConfiguration:c primaryAction:nil];
-	_handle.alpha = 0.4;
-	_handle.accessibilityLabel = @"Beige Box Menu";
-	_handle.translatesAutoresizingMaskIntoConstraints = NO;
-	_handle.showsMenuAsPrimaryAction = YES;
+	[self fillHeader];
+	for (NSNotificationName n in @[GCKeyboardDidConnectNotification, GCKeyboardDidDisconnectNotification])
+		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lookForKeyboard) name:n object:nil];
+	[self lookForKeyboard];
+}
+
+/*
+ *  The bar above the old Mac's screen has everything that belongs to the iPad
+ */
+
+const CGFloat HEADER_HEIGHT = 32;
+
+- (void)fillHeader
+{
+	UIColor *ink = [UIColor colorWithRed:0.20 green:0.18 blue:0.15 alpha:1];
+	_header.backgroundColor = [UIColor colorWithRed:0.89 green:0.86 blue:0.79 alpha:1];
 	__weak ScreenViewController *weak = self;
 	auto item = [](NSString *title, NSString *image, void (^block)(void)) {
 		return [UIAction actionWithTitle:title image:[UIImage systemImageNamed:image] identifier:nil handler:^(UIAction *) { block(); }];
 	};
+	auto button = [ink](NSString *title, NSString *image, bool bold) {
+		UIButtonConfiguration *c = UIButtonConfiguration.plainButtonConfiguration;
+		c.attributedTitle = title ? [[NSAttributedString alloc] initWithString:title attributes:@{
+			NSFontAttributeName: [UIFont systemFontOfSize:14 weight:bold ? UIFontWeightBold : UIFontWeightMedium]}] : nil;
+		c.image = image ? [UIImage systemImageNamed:image withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13]] : nil;
+		c.imagePadding = 5;
+		c.baseForegroundColor = ink;
+		c.contentInsets = NSDirectionalEdgeInsetsMake(0, 10, 0, 10);
+		return [UIButton buttonWithConfiguration:c primaryAction:nil];
+	};
+	auto menu = [&](NSString *title, bool bold, NSArray<UIMenuElement *> *items) {
+		UIButton *b = button(title, nil, bold);
+		b.menu = [UIMenu menuWithChildren:items];
+		b.showsMenuAsPrimaryAction = YES;
+		b.preferredMenuElementOrder = UIContextMenuConfigurationElementOrderFixed;
+		return b;
+	};
+
 	UIAction *off = item(@"Turn Off…", @"bolt.slash", ^{ [weak turnOff]; });
 	off.attributes = UIMenuElementAttributesDestructive;
-	UIAction *keyboard = item(@"On-Screen Keyboard", @"keyboard", ^{ [weak toggleKeyboard]; });
-	// Made anew each time it opens, for the check mark
-	UIDeferredMenuElement *trackpad = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^done)(NSArray<UIMenuElement *> *)) {
-		UIAction *a = item(@"Touch Works Like a Trackpad", @"hand.point.up.left", ^{ [weak toggleTrackpad]; });
-		a.state = TouchIsTrackpad() ? UIMenuElementStateOn : UIMenuElementStateOff;
-		done(@[a]);
+	// Made anew each time it opens, for the check marks
+	UIDeferredMenuElement *input = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^done)(NSArray<UIMenuElement *> *)) {
+		ScreenViewController *me = weak;
+		UIAction *keyboard = item(@"On-Screen Keyboard", @"keyboard", ^{ [weak toggleKeyboard]; });
+		keyboard.state = me && !me->_keyboard.hidden ? UIMenuElementStateOn : UIMenuElementStateOff;
+		UIAction *trackpad = item(@"Touch Works Like a Trackpad", @"hand.point.up.left", ^{ [weak toggleTrackpad]; });
+		trackpad.state = TouchIsTrackpad() ? UIMenuElementStateOn : UIMenuElementStateOff;
+		done(@[keyboard, trackpad]);
 	}];
-	_handle.menu = [UIMenu menuWithChildren:@[
-		keyboard,
-		trackpad,
-		item(@"MIDI Connections…", @"pianokeys", ^{ [weak showMIDI]; }),
-		item(@"Stop All MIDI Notes", @"speaker.slash", ^{ [weak stopNotes]; }),
-		item(@"Shut Down…", @"power", ^{ [weak shutDown]; }),
-		off]];
-	[self.view addSubview:_handle];
-	[NSLayoutConstraint activateConstraints:@[
-		[_handle.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-4],
-		[_handle.centerYAnchor constraintEqualToAnchor:_screen.centerYAnchor]]];
+	UIStackView *left = [[UIStackView alloc] initWithArrangedSubviews:@[
+		menu(@"Beige Box", true, @[
+			item(@"Sleep and Show All Old Macs", @"square.grid.2x2", ^{ [weak putToSleep]; }),
+			item(@"Shut Down…", @"power", ^{ [weak shutDown]; }),
+			off]),
+		menu(@"MIDI", false, @[
+			item(@"MIDI Connections…", @"pianokeys", ^{ [weak showMIDI]; }),
+			item(@"Stop All MIDI Notes", @"speaker.slash", ^{ [weak stopNotes]; })]),
+		menu(@"Input", false, @[input])]];
 
 	// Without a real keyboard, the one on the screen has its own button
-	c.image = [UIImage systemImageNamed:@"keyboard"];
-	_keyboard_button = [UIButton buttonWithConfiguration:c primaryAction:[UIAction actionWithHandler:^(UIAction *) { [weak toggleKeyboard]; }]];
-	_keyboard_button.alpha = 0.4;
+	_keyboard_button = button(nil, @"keyboard", false);
 	_keyboard_button.accessibilityLabel = @"On-Screen Keyboard";
-	_keyboard_button.translatesAutoresizingMaskIntoConstraints = NO;
-	[self.view addSubview:_keyboard_button];
-	[NSLayoutConstraint activateConstraints:@[
-		[_keyboard_button.trailingAnchor constraintEqualToAnchor:_handle.trailingAnchor],
-		[_keyboard_button.topAnchor constraintEqualToAnchor:_handle.bottomAnchor constant:12]]];
-	for (NSNotificationName n in @[GCKeyboardDidConnectNotification, GCKeyboardDidDisconnectNotification])
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(lookForKeyboard) name:n object:nil];
-	[self lookForKeyboard];
+	[_keyboard_button addAction:[UIAction actionWithHandler:^(UIAction *) { [weak toggleKeyboard]; }] forControlEvents:UIControlEventTouchUpInside];
+	UIButton *sleep = button(@"Sleep", @"moon.fill", false);
+	[sleep addAction:[UIAction actionWithHandler:^(UIAction *) { [weak putToSleep]; }] forControlEvents:UIControlEventTouchUpInside];
+	UIStackView *right = [[UIStackView alloc] initWithArrangedSubviews:@[_keyboard_button, sleep]];
+
+	UILabel *name = [UILabel new];
+	name.text = Machine.running.name;
+	name.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+	name.textColor = [ink colorWithAlphaComponent:0.6];
+	UIView *line = [UIView new];
+	line.backgroundColor = [ink colorWithAlphaComponent:0.5];
+	for (UIView *v in @[left, right, name, line]) {
+		v.translatesAutoresizingMaskIntoConstraints = NO;
+		[_header addSubview:v];
+	}
+	[name setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+	NSLayoutConstraint *middle = [name.centerXAnchor constraintEqualToAnchor:_header.centerXAnchor];
+	middle.priority = UILayoutPriorityDefaultHigh;
+	[NSLayoutConstraint activateConstraints:@[		// The iPad's corners are round
+		[left.leadingAnchor constraintEqualToAnchor:_header.leadingAnchor constant:14],
+		[left.topAnchor constraintEqualToAnchor:_header.topAnchor],
+		[left.bottomAnchor constraintEqualToAnchor:_header.bottomAnchor],
+		[right.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-14],
+		[right.topAnchor constraintEqualToAnchor:_header.topAnchor],
+		[right.bottomAnchor constraintEqualToAnchor:_header.bottomAnchor],
+		middle,
+		[name.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
+		[name.leadingAnchor constraintGreaterThanOrEqualToAnchor:left.trailingAnchor constant:8],
+		[name.trailingAnchor constraintLessThanOrEqualToAnchor:right.leadingAnchor constant:-8],
+		[line.leadingAnchor constraintEqualToAnchor:_header.leadingAnchor],
+		[line.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor],
+		[line.bottomAnchor constraintEqualToAnchor:_header.bottomAnchor],
+		[line.heightAnchor constraintEqualToConstant:0.5]]];
 }
 
 - (void)lookForKeyboard
@@ -1041,6 +1103,34 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	MIDIPanic();
 }
 
+- (void)keepPicture
+{
+	Machine.running.picture = _screen.image;
+}
+
+// The old Mac goes into a file. When it's done, AppMacEnded() brings back the launcher
+- (void)putToSleep
+{
+	if (_ending)
+		return;
+	_ending = YES;
+	[_screen letGo];
+	MIDIPanic();
+	[self keepPicture];
+	CoreSleep();
+	__weak ScreenViewController *weak = self;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		if (weak.view.window && CoreCancelSleep())
+			[weak sleepFailed:@"It's in the middle of something. Close menus and dialogs in it, and try again."];
+	});
+}
+
+- (void)sleepFailed:(NSString *)why
+{
+	_ending = NO;
+	ShowAlert(@"The old Mac can't sleep now", why);
+}
+
 // The power key: the old Mac asks whether to shut down
 - (void)shutDown
 {
@@ -1050,13 +1140,18 @@ static CGFloat distance(CGPoint a, CGPoint b)
 
 - (void)turnOff
 {
+	__weak ScreenViewController *weak = self;
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Turn off the old Mac?"
 		message:@"What you haven't saved in it is lost, and its disk may be damaged. Only do this if it doesn't react any more."
 		preferredStyle:UIAlertControllerStyleAlert];
 	[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 	[a addAction:[UIAlertAction actionWithTitle:@"Turn Off" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *) {
 		MIDIPanic();
-		exit(0);
+		CoreTurnOff();
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+			if (weak.view.window)
+				exit(0);			// It doesn't even react to that
+		});
 	}]];
 	[_screen letGo];
 	[self presentViewController:a animated:YES completion:nil];

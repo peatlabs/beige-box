@@ -694,3 +694,18 @@ int slirp_add_exec(int do_pty, const char *args, int addr_low_byte,
     return add_exec(&exec_list, do_pty, (char *)args, 
                     addr_low_byte, htons(guest_port));
 }
+
+#ifdef BEIGEBOX_SLEEP
+/* The app stays when the old Mac ends, so its connections have to be closed */
+void slirp_close_all(void)
+{
+    struct socket *so;
+
+    for (so = tcb.so_next; so && so != &tcb; so = so->so_next)
+        if (so->s >= 0)
+            closesocket(so->s);
+    for (so = udb.so_next; so && so != &udb; so = so->so_next)
+        if (so->s >= 0)
+            closesocket(so->s);
+}
+#endif

@@ -16,6 +16,8 @@ targets:
       INFOPLIST_FILE: Info.plist      # Or XcodeGen takes one it finds among the sources
     sources:
       - path: App
+      - path: ../Proxy
+        excludes: [main.swift]
       - path: ../Icon/AppIcon.icon
       - path: build/generated
         includes: ["cpuemu?.cpp", "cpustbl.cpp", "cpudefs.cpp", "mach_exc_server.c", "mach_exc_user.c"]
@@ -29,9 +31,17 @@ targets:
         includes: [timer_unix.cpp, xpram_unix.cpp, prefs_unix.cpp, user_strings_unix.cpp, serial_unix.cpp,
           midi_monitor.cpp, ether_unix.cpp, disk_sparsebundle.cpp, tinyxml2.cpp]
       - path: ../../BasiliskII/src/MacOSX
-        includes: [midi_coremidi.cpp, extfs_macosx.cpp]
+        includes: [extfs_macosx.cpp]
+      - path: ../../BasiliskII/src/MacOSX
+        name: MacOSX (kept)               # These go on between two old Macs (see config.h)
+        includes: [midi_coremidi.cpp]
+        compilerFlags: -DBEIGEBOX_KEEPS_VARIABLES=1
       - path: ../../BasiliskII/src/CrossPlatform
-        includes: [vm_alloc.cpp, sigsegv.cpp]
+        includes: [vm_alloc.cpp]
+      - path: ../../BasiliskII/src/CrossPlatform
+        name: CrossPlatform (kept)
+        includes: [sigsegv.cpp]
+        compilerFlags: -DBEIGEBOX_KEEPS_VARIABLES=1
       - path: ../../BasiliskII/src/dummy
         includes: [scsi_dummy.cpp, clip_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/slirp

@@ -9,6 +9,7 @@
  *  (at your option) any later version.
  */
 
+#define BEIGEBOX_KEEPS_VARIABLES
 #include "sysdeps.h"
 #include "serial_link.h"
 

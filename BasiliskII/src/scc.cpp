@@ -34,6 +34,7 @@
 #include "cpu_emulation.h"
 #include "main.h"
 #include "scc.h"
+#include "saved_state.h"
 #include "via.h"
 
 #ifdef HAVE_FRAMEWORK_COREMIDI
@@ -551,3 +552,16 @@ bool SCCInterruptPending(void)
 	return highest_pending() != INT_NONE;
 }
 
+
+
+#ifdef BEIGEBOX_SLEEP
+void SCCState(SavedState &s)
+{
+	s.part(FOURCC('S','C','C',' '));
+	s.values(chan, reg_pointer);
+	if (!s.loading)
+		return;
+	for (int i = 0; i < 2; i++)			// What it was sending is long gone
+		chan[i].tx_done_ns = chan[i].rx_next_ns = 0;
+}
+#endif

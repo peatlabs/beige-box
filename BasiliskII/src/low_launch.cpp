@@ -46,6 +46,7 @@
 #include "slot_rom.h"
 #include "extfs.h"
 #include "low_launch.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -311,3 +312,13 @@ void LowLaunchDone(const M68kRegisters *r)
 	give_back_all(r);
 	LowLaunchGNEFilter();		// The Finder may open the next program before it asks for an event
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void LowLaunchState(SavedState &s)
+{
+	s.part(FOURCC('L','N','C','H'));
+	s.values(launch_routine, patched, old_code);
+	s.list(blocks);
+}
+#endif

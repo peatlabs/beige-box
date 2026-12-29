@@ -16,67 +16,169 @@
 
 static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s componentsSeparatedByString:@" "]]; }
 
+static BOOL is_cd(NSString *name) { return [extensions(@"iso toast cdr") containsObject:name.pathExtension.lowercaseString]; }
+
+static Machine *running;
+
 @implementation Machine {
-	NSUserDefaults *_defaults;
 	NSURL *_folder;
+	NSMutableDictionary *_settings;
 }
 
-+ (Machine *)shared
+static NSURL *support_folder(NSString *name)
 {
-	static Machine *m = [Machine new];
+	NSFileManager *fm = NSFileManager.defaultManager;
+	NSURL *support = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+	return [support URLByAppendingPathComponent:name];
+}
+
+static NSURL *documents(void)
+{
+	return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+}
+
+static NSString *path_of(NSString *name)
+{
+	return [documents() URLByAppendingPathComponent:name].path;
+}
+
+
+/*
+ *  Machines
+ */
+
+// Version 0.1 had one machine, with its settings in the app's preferences
+static void convert_first_machine(NSURL *machines)
+{
+	NSFileManager *fm = NSFileManager.defaultManager;
+	NSURL *old = support_folder(@"Machine");
+	if (![fm fileExistsAtPath:old.path])
+		return;
+	NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+	NSMutableDictionary *s = [NSMutableDictionary dictionary];
+	s[@"Name"] = @"Macintosh";
+	s[@"Created"] = NSDate.date;
+	for (NSString *key in @[@"ROM", @"Memory", @"Screen", @"StartupDisk", @"UnusedDisks"])
+		s[key] = [d objectForKey:key];
+	if ([s writeToURL:[old URLByAppendingPathComponent:@"settings.plist"] error:nil])
+		[fm moveItemAtURL:old toURL:[machines URLByAppendingPathComponent:NSUUID.UUID.UUIDString] error:nil];
+}
+
++ (NSMutableArray<Machine *> *)list
+{
+	static NSMutableArray *list;
+	if (list)
+		return list;
+	list = [NSMutableArray array];
+	NSFileManager *fm = NSFileManager.defaultManager;
+	[fm createDirectoryAtPath:path_of(@"Shared") withIntermediateDirectories:YES attributes:nil error:nil];
+	NSURL *machines = support_folder(@"Machines");
+	[fm createDirectoryAtURL:machines withIntermediateDirectories:YES attributes:nil error:nil];
+	convert_first_machine(machines);
+	for (NSURL *folder in [fm contentsOfDirectoryAtURL:machines includingPropertiesForKeys:nil options:0 error:nil]) {
+		Machine *m = [[Machine alloc] initWithFolder:folder];
+		if (m)
+			[list addObject:m];
+	}
+	[list sortUsingComparator:^NSComparisonResult(Machine *a, Machine *b) {
+		return [a->_settings[@"Created"] compare:b->_settings[@"Created"]];
+	}];
+	return list;
+}
+
++ (NSArray<Machine *> *)all
+{
+	return self.list.count ? self.list : @[self.make];
+}
+
++ (Machine *)running { return running; }
+
++ (Machine *)make
+{
+	NSMutableSet *names = [NSMutableSet set];
+	for (Machine *m in self.list)
+		[names addObject:m.name];
+	NSString *name = @"Macintosh";
+	for (int i = 2; [names containsObject:name]; i++)
+		name = [NSString stringWithFormat:@"Macintosh %d", i];
+	Machine *m = [Machine new];
+	m->_folder = [support_folder(@"Machines") URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+	m->_settings = [@{@"Name": name, @"Created": NSDate.date, @"Memory": @32} mutableCopy];
+	[NSFileManager.defaultManager createDirectoryAtURL:m->_folder withIntermediateDirectories:YES attributes:nil error:nil];
+
+	// Two machines with the same disk would get in each other's way
+	NSMutableArray *others = [NSMutableArray array];
+	for (NSString *d in m.disks)
+		for (Machine *other in self.list)
+			if ([other usesDisk:d] && ![others containsObject:d])
+				[others addObject:d];
+	m->_settings[@"UnusedDisks"] = others;
+	[m save];
+	[self.list addObject:m];
 	return m;
 }
 
-- (instancetype)init
+- (instancetype)initWithFolder:(NSURL *)folder
 {
 	self = [super init];
-	NSFileManager *fm = NSFileManager.defaultManager;
-	_defaults = NSUserDefaults.standardUserDefaults;
-	[_defaults registerDefaults:@{@"Memory": @32}];
-	_documents = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-	NSURL *support = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
-	_folder = [support URLByAppendingPathComponent:@"Machine"];
-	[fm createDirectoryAtURL:_folder withIntermediateDirectories:YES attributes:nil error:nil];
-	[fm createDirectoryAtURL:[_documents URLByAppendingPathComponent:@"Shared"] withIntermediateDirectories:YES attributes:nil error:nil];
+	_folder = folder;
+	_settings = [NSMutableDictionary dictionaryWithContentsOfURL:[folder URLByAppendingPathComponent:@"settings.plist"]];
+	if (_settings[@"Created"] == nil)
+		return nil;
 	return self;
 }
 
-- (NSString *)path:(NSString *)name
+- (void)save
 {
-	return [_documents URLByAppendingPathComponent:name].path;
+	[_settings writeToURL:[_folder URLByAppendingPathComponent:@"settings.plist"] error:nil];
 }
+
+- (void)set:(NSString *)key to:(id)value
+{
+	_settings[key] = value;
+	[self save];
+}
+
+- (void)remove
+{
+	[NSFileManager.defaultManager removeItemAtURL:_folder error:nil];
+	[Machine.list removeObject:self];
+}
+
+- (NSString *)name { return _settings[@"Name"] ?: @"Macintosh"; }
+- (void)setName:(NSString *)name { [self set:@"Name" to:name]; }
 
 
 /*
  *  Files
  */
 
-- (NSArray<NSString *> *)filesWith:(BOOL (^)(NSString *ext, unsigned long long size))test
+static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long long size))
 {
 	NSMutableArray *found = [NSMutableArray array];
 	NSFileManager *fm = NSFileManager.defaultManager;
-	for (NSString *name in [fm contentsOfDirectoryAtPath:_documents.path error:nil]) {
-		NSDictionary *a = [fm attributesOfItemAtPath:[self path:name] error:nil];
+	for (NSString *name in [fm contentsOfDirectoryAtPath:documents().path error:nil]) {
+		NSDictionary *a = [fm attributesOfItemAtPath:path_of(name) error:nil];
 		if (![name hasPrefix:@"."] && [a.fileType isEqualToString:NSFileTypeRegular] && test(name.pathExtension.lowercaseString, a.fileSize))
 			[found addObject:name];
 	}
 	return [found sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
 }
 
-- (NSArray<NSString *> *)roms
++ (NSArray<NSString *> *)roms
 {
-	return [self filesWith:^BOOL(NSString *ext, unsigned long long size) {
+	return files_with(^BOOL(NSString *ext, unsigned long long size) {
 		return size == 512 * 1024 || size == 1024 * 1024 ? [extensions(@"rom bin") containsObject:ext] || ext.length == 0 : NO;
-	}];
+	});
 }
 
 - (NSArray<NSString *> *)disks
 {
-	NSArray *roms = self.roms;
-	NSArray *found = [self filesWith:^BOOL(NSString *ext, unsigned long long size) {
+	NSArray *roms = Machine.roms;
+	NSArray *found = files_with(^BOOL(NSString *ext, unsigned long long size) {
 		return size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr") containsObject:ext];
-	}];
-	NSString *first = [_defaults stringForKey:@"StartupDisk"];
+	});
+	NSString *first = _settings[@"StartupDisk"];
 	NSMutableArray *disks = [NSMutableArray array];
 	for (NSString *d in found)
 		if (![roms containsObject:d])
@@ -86,47 +188,47 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
 
 - (NSString *)rom
 {
-	NSArray *roms = self.roms;
-	NSString *chosen = [_defaults stringForKey:@"ROM"];
+	NSArray *roms = Machine.roms;
+	NSString *chosen = _settings[@"ROM"];
 	return chosen && [roms containsObject:chosen] ? chosen : roms.firstObject;
 }
 
-- (void)setRom:(NSString *)name { [_defaults setObject:name forKey:@"ROM"]; }
-- (int)memory { return (int)[_defaults integerForKey:@"Memory"]; }
-- (void)setMemory:(int)mb { [_defaults setInteger:mb forKey:@"Memory"]; }
-- (CGSize)screenSize { return CGSizeFromString([_defaults stringForKey:@"Screen"] ?: @""); }
-- (void)setScreenSize:(CGSize)size { [_defaults setObject:NSStringFromCGSize(size) forKey:@"Screen"]; }
+- (void)setRom:(NSString *)name { [self set:@"ROM" to:name]; }
+- (int)memory { return [_settings[@"Memory"] intValue] ?: 32; }
+- (void)setMemory:(int)mb { [self set:@"Memory" to:@(mb)]; }
+- (CGSize)screenSize { return CGSizeFromString(_settings[@"Screen"] ?: @""); }
+- (void)setScreenSize:(CGSize)size { [self set:@"Screen" to:NSStringFromCGSize(size)]; }
 
 - (BOOL)usesDisk:(NSString *)name
 {
-	return ![[_defaults stringArrayForKey:@"UnusedDisks"] containsObject:name];
+	return ![_settings[@"UnusedDisks"] containsObject:name];
 }
 
 - (void)setDisk:(NSString *)name used:(BOOL)used
 {
-	NSMutableSet *unused = [NSMutableSet setWithArray:[_defaults stringArrayForKey:@"UnusedDisks"] ?: @[]];
+	NSMutableSet *unused = [NSMutableSet setWithArray:_settings[@"UnusedDisks"] ?: @[]];
 	used ? [unused removeObject:name] : [unused addObject:name];
-	[_defaults setObject:unused.allObjects forKey:@"UnusedDisks"];
+	[self set:@"UnusedDisks" to:unused.allObjects];
 }
 
 - (void)startUpFrom:(NSString *)name
 {
-	[_defaults setObject:name forKey:@"StartupDisk"];
+	[self set:@"StartupDisk" to:name];
 	[self setDisk:name used:YES];
 }
 
-- (void)add:(NSURL *)url done:(void (^)(NSError *))done
++ (void)add:(NSURL *)url done:(void (^)(NSString *, NSError *))done
 {
-	NSURL *documents = _documents;
+	NSURL *folder = documents();
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
 		const BOOL scoped = [url startAccessingSecurityScopedResource];
 		NSFileManager *fm = NSFileManager.defaultManager;
 		// Never over a file that's there: it may be a disk with somebody's work on it
 		NSString *base = url.lastPathComponent.stringByDeletingPathExtension, *ext = url.pathExtension;
-		NSURL *to = [documents URLByAppendingPathComponent:url.lastPathComponent];
+		NSURL *to = [folder URLByAppendingPathComponent:url.lastPathComponent];
 		for (int i = 2; [fm fileExistsAtPath:to.path]; i++) {
 			NSString *name = [NSString stringWithFormat:@"%@ %d", base, i];
-			to = [documents URLByAppendingPathComponent:ext.length ? [name stringByAppendingPathExtension:ext] : name];
+			to = [folder URLByAppendingPathComponent:ext.length ? [name stringByAppendingPathExtension:ext] : name];
 		}
 		__block NSError *error = nil;
 		NSError *coordination = nil;		// Files in iCloud are downloaded first
@@ -140,8 +242,64 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
 		if (scoped)
 			[url stopAccessingSecurityScopedResource];
 		NSError *result = coordination ?: error;
-		dispatch_async(dispatch_get_main_queue(), ^{ done(result); });
+		dispatch_async(dispatch_get_main_queue(), ^{ done(to.lastPathComponent, result); });
 	});
+}
+
+
+/*
+ *  Sleep. While a machine sleeps, its settings have to stay the same
+ */
+
+// In a folder of its own, which isn't backed up: it's as large as the old Mac's memory
+- (NSString *)sleepPath { return [_folder URLByAppendingPathComponent:@"Sleep/memory"].path; }
+- (NSURL *)pictureURL { return [_folder URLByAppendingPathComponent:@"screen.jpg"]; }
+
+- (BOOL)asleep
+{
+	return self != running && CoreCanWake(self.sleepPath.fileSystemRepresentation, documents().path.fileSystemRepresentation);
+}
+
+- (void)forgetSleep
+{
+	[NSFileManager.defaultManager removeItemAtPath:self.sleepPath error:nil];
+	self.picture = nil;
+}
+
+- (UIImage *)picture { return [UIImage imageWithData:[NSData dataWithContentsOfURL:self.pictureURL]]; }
+
+- (void)setPicture:(UIImage *)image
+{
+	if (image)
+		[UIImageJPEGRepresentation(image, 0.8) writeToURL:self.pictureURL atomically:YES];
+	else
+		[NSFileManager.defaultManager removeItemAtURL:self.pictureURL error:nil];
+}
+
+// What it starts up with
+- (NSArray<NSString *> *)usedDisks
+{
+	NSMutableArray *used = [NSMutableArray array];
+	BOOL cd = NO;
+	for (NSString *d in self.disks) {
+		if (![self usesDisk:d] || (is_cd(d) && cd))		// It has one CD-ROM drive
+			continue;
+		cd |= is_cd(d);
+		[used addObject:d];
+	}
+	return used;
+}
+
+- (Machine *)sleeperWithSameDisk
+{
+	for (Machine *m in Machine.all) {
+		if (m == self || !m.asleep)
+			continue;
+		for (NSString *d in m->_settings[@"Last"][@"Disks"])
+			if (!is_cd(d) && [self.usedDisks containsObject:d])
+				return m;
+	}
+	return nil;
 }
 
 
@@ -149,31 +307,32 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
  *  Start
  */
 
-- (BOOL)start:(CGSize)ipad
+- (BOOL)start:(CGSize)screen
 {
-	NSString *rom = self.rom;
-	if (rom == nil)
-		return NO;
-	CGSize size = self.screenSize;
-	if (size.width == 0)
-		size = CGSizeMake((int)MAX(ipad.width, ipad.height) & ~15, (int)MIN(ipad.width, ipad.height));
+	const BOOL wake = self.asleep;
+	if (!wake) {
+		if (self.rom == nil)
+			return NO;
+		CGSize size = self.screenSize;
+		if (size.width == 0)
+			size = CGSizeMake(floor(screen.width), floor(screen.height));
+		// Files may come and go while it sleeps
+		[self set:@"Last" to:@{@"ROM": self.rom, @"Disks": self.usedDisks, @"Screen": NSStringFromCGSize(size)}];
+	}
+	NSString *rom = _settings[@"Last"][@"ROM"];
+	const CGSize size = CGSizeFromString(_settings[@"Last"][@"Screen"] ?: @"");
 
-	NSMutableString *prefs = [NSMutableString stringWithFormat:@"rom %@\n", [self path:rom]];
+	NSMutableString *prefs = [NSMutableString stringWithFormat:@"rom %@\n", path_of(rom)];
 	BOOL cd = NO;
-	for (NSString *d in self.disks) {
-		if (![self usesDisk:d])
-			continue;
-		const BOOL is_cd = [extensions(@"iso toast cdr") containsObject:d.pathExtension.lowercaseString];
-		if (is_cd && cd)
-			continue;		// It has one CD-ROM drive
-		cd |= is_cd;
-		[prefs appendFormat:@"%@ %@\n", is_cd ? @"cdrom" : @"disk", [self path:d]];
+	for (NSString *d in _settings[@"Last"][@"Disks"]) {
+		cd |= is_cd(d);
+		[prefs appendFormat:@"%@ %@\n", is_cd(d) ? @"cdrom" : @"disk", path_of(d)];
 	}
 	[prefs appendFormat:@"nocdrom %s\n", cd ? "false" : "true"];
-	[prefs appendFormat:@"extfs %@\n", [self path:@"Shared"]];
+	[prefs appendFormat:@"extfs %@\n", path_of(@"Shared")];
 	[prefs appendFormat:@"ramsize %d\n", self.memory * 1024 * 1024];
 	[prefs appendFormat:@"screen win/%d/%d\n", (int)size.width, (int)size.height];
-	[prefs appendString:@"modelid 14\ncpu 4\nfpu true\ndisplaycolordepth 8\nseriala midi\nserialb midi\nether slirp\nwebproxy false\n"];
+	[prefs appendString:@"modelid 14\ncpu 4\nfpu true\ndisplaycolordepth 8\nseriala midi\nserialb midi\nether slirp\nwebproxy true\n"];
 	NSURL *file = [_folder URLByAppendingPathComponent:@"prefs"];
 	if (![prefs writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil])
 		return NO;
@@ -181,9 +340,16 @@ static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s components
 	AVAudioSession *session = AVAudioSession.sharedInstance;
 	[session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
 	[session setActive:YES error:nil];
-	CoreStart(file.path.fileSystemRepresentation);
+	NSURL *sleep = [_folder URLByAppendingPathComponent:@"Sleep" isDirectory:YES];
+	[NSFileManager.defaultManager createDirectoryAtURL:sleep withIntermediateDirectories:YES attributes:nil error:nil];
+	[sleep setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+	running = self;
+	ProxyStart(self.memory);
+	CoreStart(file.path.fileSystemRepresentation, self.sleepPath.fileSystemRepresentation, wake);
 	return YES;
 }
+
++ (void)ended { running = nil; }
 
 
 /*

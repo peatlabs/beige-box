@@ -18,6 +18,7 @@
 #include "main.h"
 #include "scc.h"
 #include "via.h"
+#include "saved_state.h"
 
 uint32 HWRegsBaseMac = 0;
 
@@ -240,3 +241,22 @@ void HWRegsWrite(uint32 addr, uint32 value)
 	else if (offset < VIA_OFFSET || !via_write((offset - VIA_OFFSET) >> 9, value))
 		*Mac2HostAddr(addr) = value;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void VIAState(SavedState &s)
+{
+	pthread_mutex_lock(&lock);
+	const uint64 now = now_ns();
+	uint64 left = deadline == 0 ? 0 : deadline > now ? deadline - now : 1;
+	s.part(FOURCC('V','I','A',' '));
+	s.values(latch, acr, ier, ifr, ticks, left);
+	if (s.loading) {
+		deadline = left ? now + left : 0;
+		if (ticks)
+			SetInterruptFlag(INTFLAG_VIA);
+		pthread_cond_signal(&cond);
+	}
+	pthread_mutex_unlock(&lock);
+}
+#endif

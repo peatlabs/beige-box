@@ -44,6 +44,7 @@ using std::vector;
 #include "sys.h"
 #include "prefs.h"
 #include "cdrom.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -1294,3 +1295,22 @@ void CDROMInterrupt(void)
 	
 	mount_mountable_volumes();
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void CDROMState(SavedState &s)
+{
+	s.part(FOURCC('C','D',' ',' '));
+	s.value(acc_run_called);
+	s.same((int)drives.size());
+	for (drive_vec::iterator info = drives.begin(); s.ok && info != drives.end(); ++info) {
+		bool inserted = SysIsDiskInserted(info->fh);
+		s.value(inserted);
+		s.values(info->num, info->block_size, info->twok_offset, info->start_byte, info->to_be_mounted, info->mount_non_hfs);
+		s.values(info->toc, info->lead_out, info->stop_at, info->start_at, info->play_mode, info->play_order, info->repeat);
+		s.values(info->power_mode, info->status, info->driver_reference_number);
+		if (s.loading && !inserted && info->fh)
+			SysEject(info->fh);
+	}
+}
+#endif

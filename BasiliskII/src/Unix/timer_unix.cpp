@@ -21,6 +21,7 @@
 #include "sysdeps.h"
 #include "macos_util.h"
 #include "timer.h"
+#include "saved_state.h"
 
 #include <errno.h>
 
@@ -67,6 +68,10 @@ static void host_uptime(tm_time_t & t) {
  *  Return microseconds since boot (64 bit)
  */
 
+#ifdef BEIGEBOX_SLEEP
+static uint64 microseconds_offset = 0;
+#endif
+
 void Microseconds(uint32 &hi, uint32 &lo)
 {
 	D(bug("Microseconds\n"));
@@ -82,6 +87,9 @@ void Microseconds(uint32 &hi, uint32 &lo)
 	#else
 		uint64 tl = (uint64)t.tv_sec * 1000000 + t.tv_usec;
 	#endif
+#endif
+#ifdef BEIGEBOX_SLEEP
+	tl += microseconds_offset;
 #endif
 	hi = tl >> 32;
 	lo = tl;
@@ -412,3 +420,18 @@ void idle_resume(void)
 #endif
 #endif
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+// The iPad may have restarted, but the old Mac's clock never goes back
+void MicrosecondsState(SavedState &s)
+{
+	uint32 hi, lo;
+	Microseconds(hi, lo);
+	const uint64 now = (uint64)hi << 32 | lo;
+	uint64 then = now;
+	s.value(then);
+	if (s.loading)
+		microseconds_offset += then - now;
+}
+#endif

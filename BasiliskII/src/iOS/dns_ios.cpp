@@ -15,6 +15,7 @@
  *  the answers into a packet. Slirp sends everything here that the old Mac sends to its DNS server.
  */
 
+#define BEIGEBOX_KEEPS_VARIABLES
 #include "sysdeps.h"
 #include "host_dns.h"
 

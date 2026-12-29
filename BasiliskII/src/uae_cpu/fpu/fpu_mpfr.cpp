@@ -28,6 +28,7 @@
 #include "readcpu.h"
 #include "newcpu.h"
 #include "main.h"
+#include "saved_state.h"
 #define FPU_IMPLEMENTATION
 #include "fpu/fpu.h"
 
@@ -2131,4 +2132,27 @@ void fpu_dump_flags(void)
 		(get_fpsr() & FPSR_CCB_NAN) != 0);
 }
 
+#endif
+
+
+#ifdef BEIGEBOX_SLEEP
+static void register_state(SavedState &s, fpu_register &r)
+{
+	// They have 64 bits, which is one limb
+	uae_u64 bits = r.f->_mpfr_d[0];
+	s.same((int)mpfr_get_prec(r.f));
+	s.values(r.f->_mpfr_sign, r.f->_mpfr_exp, bits, r.nan_bits, r.nan_sign);
+	r.f->_mpfr_d[0] = bits;
+}
+
+void FPUState(SavedState &s)
+{
+	s.part(FOURCC('F','P','U',' '));
+	for (int i = 0; i < 8; i++)
+		register_state(s, fpu.registers[i]);
+	register_state(s, fpu.result);
+	s.values(fpu.fpcr, fpu.fpsr, fpu.instruction_address, cur_exceptions, cur_instruction_address);
+	if (s.loading)
+		set_fpcr(get_fpcr());
+}
 #endif

@@ -63,6 +63,7 @@
 #include "prefs.h"
 #include "user_strings.h"
 #include "extfs.h"
+#include "saved_state.h"
 #include "extfs_defs.h"
 
 #ifdef WIN32
@@ -446,19 +447,20 @@ static bool look_for_disk(const char *path, off_t size)
 }
 
 // The Finder asks about every file again and again, so remember the answer
+struct image_answer { ino_t inode; time_t mtime; off_t size; bool image; };
+static std::map<std::string, image_answer> known_images;
+
 static bool is_plain_image(const char *path)
 {
 	static const char *const extensions[] = {"img", "image", "dsk", "hfv", "iso", "toast", "cdr", NULL};
 	struct stat st;
 	if (!has_extension(path, extensions) || stat(path, &st) < 0 || !S_ISREG(st.st_mode))
 		return false;
-	struct answer { ino_t inode; time_t mtime; off_t size; bool image; };
-	static std::map<std::string, answer> known;
-	std::map<std::string, answer>::iterator i = known.find(path);
-	if (i != known.end() && i->second.inode == st.st_ino && i->second.mtime == st.st_mtime && i->second.size == st.st_size)
+	std::map<std::string, image_answer>::iterator i = known_images.find(path);
+	if (i != known_images.end() && i->second.inode == st.st_ino && i->second.mtime == st.st_mtime && i->second.size == st.st_size)
 		return i->second.image;
-	answer a = {st.st_ino, st.st_mtime, st.st_size, look_for_disk(path, st.st_size)};
-	known[path] = a;
+	image_answer a = {st.st_ino, st.st_mtime, st.st_size, look_for_disk(path, st.st_size)};
+	known_images[path] = a;
 	return a.image;
 }
 
@@ -2577,3 +2579,110 @@ const char *ExtFSRootPath(void)
 {
 	return PrefsFindString("extfs");
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+static void item_state(SavedState &s, FSItem *p)
+{
+	std::string name = p->name ? p->name : "";
+	uint32 parent = p->parent ? p->parent->id : 0;
+	s.text(name);
+	s.values(p->id, p->parent_id, parent, p->guest_name, p->mtime, p->cache_dircount);
+	if (s.loading) {
+		p->name = new char[name.size() + 1];
+		strcpy(p->name, name.c_str());
+		p->parent = parent ? find_fsitem_by_id(parent) : NULL;	// They come after their folders
+		if (parent && p->parent == NULL)
+			s.ok = false;
+	}
+}
+
+// Files the old Mac has open here
+static std::vector<uint32> open_forks(void)
+{
+	std::vector<uint32> found;
+	const uint32 FCBSPtr = 0x34e, FSFCBLen = 0x3f6;
+	const uint32 all = mounted_vcb ? ReadMacInt32(FCBSPtr) : 0;
+	const int size = ReadMacInt16(FSFCBLen);
+	if (all && size >= fcbCName + 32)
+		for (int i = 2; i + size <= ReadMacInt16(all); i += size)
+			if (ReadMacInt32(all + i + fcbFlNm) && ReadMacInt32(all + i + fcbVPtr) == mounted_vcb)
+				found.push_back(all + i);
+	return found;
+}
+
+void ExtFSCloseForks(void)
+{
+	const std::vector<uint32> forks = open_forks();
+	for (size_t i = 0; i < forks.size(); i++)
+		if ((int32)ReadMacInt32(forks[i] + fcbCatPos) >= 0)
+			close(ReadMacInt32(forks[i] + fcbCatPos));
+}
+
+void ExtFSState(SavedState &s)
+{
+	s.part(FOURCC('X','F','S',' '));
+	s.same(ready);
+	s.values(fs_data, mounted_vcb, drive_number, next_cnid);
+	uint32 count = 0;
+	for (FSItem *p = first_fs_item; p; p = p->next)
+		count++;
+	s.value(count);
+	if (!s.loading) {
+		// Folders first: an item that was moved may come before its folder
+		std::vector<FSItem *> done;
+		std::vector<FSItem *> left;
+		for (FSItem *p = first_fs_item; p; p = p->next)
+			left.push_back(p);
+		while (!left.empty()) {
+			std::vector<FSItem *> next;
+			for (size_t i = 0; i < left.size(); i++) {
+				if (left[i]->parent == NULL || std::find(done.begin(), done.end(), left[i]->parent) != done.end())
+					done.push_back(left[i]);
+				else
+					next.push_back(left[i]);
+			}
+			if (next.size() == left.size()) {
+				s.ok = false;
+				return;
+			}
+			left.swap(next);
+		}
+		for (size_t i = 0; i < done.size(); i++)
+			item_state(s, done[i]);
+		return;
+	}
+
+	for (FSItem *p = first_fs_item, *next; p; p = next) {
+		next = p->next;
+		delete[] p->name;
+		delete p;
+	}
+	first_fs_item = last_fs_item = NULL;
+	for (uint32 i = 0; i < count && s.ok; i++) {
+		FSItem *p = new FSItem();
+		item_state(s, p);
+		if (last_fs_item)
+			last_fs_item->next = p;
+		else
+			first_fs_item = p;
+		last_fs_item = p;
+	}
+	if (!s.ok)
+		return;
+
+	// Open its files again. One that's gone gives errors, as a disk that was pulled out does
+	const std::vector<uint32> forks = open_forks();
+	for (size_t i = 0; i < forks.size(); i++) {
+		const uint32 fcb = forks[i];
+		const int flag = ReadMacInt8(fcb + fcbFlags) & fcbWriteMask ? O_RDWR : O_RDONLY;
+		FSItem *item = find_fsitem_by_id(ReadMacInt32(fcb + fcbFlNm));
+		int fd = -1;
+		if (item) {
+			get_path_for_fsitem(item);
+			fd = ReadMacInt8(fcb + fcbFlags) & fcbResourceMask ? open_rfork(full_path, flag) : open(full_path, flag);
+		}
+		WriteMacInt32(fcb + fcbCatPos, fd);
+	}
+}
+#endif

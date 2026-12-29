@@ -47,7 +47,7 @@ swift_build "$SET/Contents/MacOS/Beige Box Launcher" "$ROOT"/BeigeBox/Launcher/*
 clang++ -std=c++17 -O2 $CFLAGS_ARCH -o "$SET/Contents/Resources/beigebox-image" "$ROOT/BeigeBox/ImageTool/main.cpp"
 # Not in MacOS: there, macOS takes it for Beige Box itself and gives it a Dock icon
 mkdir -p "$APP/Contents/Helpers"
-swift_build "$APP/Contents/Helpers/beigebox-proxy" "$ROOT/BeigeBox/Proxy/main.swift"
+swift_build "$APP/Contents/Helpers/beigebox-proxy" "$ROOT/BeigeBox/Proxy/main.swift" "$ROOT/BeigeBox/Proxy/Proxy.swift"
 cp "$ROOT/BeigeBox/Launcher/Info.plist" "$SET/Contents/Info.plist"
 cp "$ROOT/BeigeBox/Icon/Assets.car" "$ROOT/BeigeBox/Icon/AppIcon.icns" "$SET/Contents/Resources/"
 # hfsutils (GPL, Robert Leslie) lets the disk browser read and write HFS images

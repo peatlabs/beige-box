@@ -46,6 +46,7 @@ using std::string;
 #include "sys.h"
 #include "prefs.h"
 #include "disk.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -1076,3 +1077,34 @@ static void insert_pending_images(void)
 			insert_failed_callback(path, todo[i].read_only, reason);
 	}
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+// The app keeps its files in a folder whose path changes
+static string file_name(const string &path)
+{
+	return path.substr(path.rfind('/') + 1);
+}
+
+void DiskState(SavedState &s)
+{
+	s.part(FOURCC('D','I','S','K'));
+	s.value(acc_run_called);
+	s.same((int)drives.size());
+	for (drive_vec::iterator info = drives.begin(); s.ok && info != drives.end(); ++info) {
+		bool in_place = info->fh != NULL;
+		string name = file_name(info->path);
+		s.value(in_place);
+		s.text(name);
+		s.values(info->num, info->start_byte, info->num_blocks, info->to_be_mounted, info->read_only, info->status);
+		if (!s.loading)
+			continue;
+		if (in_place && (info->fh == NULL || name != file_name(info->path)))
+			s.ok = false;
+		else if (!in_place && info->fh) {		// It was ejected
+			info->close_fh();
+			info->fh = NULL;
+		}
+	}
+}
+#endif

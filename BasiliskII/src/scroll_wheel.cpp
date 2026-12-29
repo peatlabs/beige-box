@@ -48,6 +48,7 @@
 #include "macos_util.h"
 #include "slot_rom.h"
 #include "scroll_wheel.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -542,3 +543,12 @@ void ScrollGetMouse(M68kRegisters *r)
 	WriteMacInt16(result + 2, (int16)click.where - origin_h);
 	r->d[0] = 1;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void ScrollState(SavedState &s)
+{
+	s.part(FOURCC('S','C','R','L'));
+	s.values(click, known, next_known, misses, our_traps, next_track_control, next_get_mouse);
+}
+#endif

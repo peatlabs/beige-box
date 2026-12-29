@@ -32,6 +32,7 @@
 #include "main.h"
 #include "user_strings.h"
 #include "scsi.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -346,3 +347,14 @@ int16 SCSIMgrBusy(void)
 //	D(bug("SCSIMgrBusy\n"));
 	return phase != PH_FREE;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void SCSIState(SavedState &s)
+{
+	s.part(FOURCC('S','C','S','I'));
+	s.values(target_id, phase, fake_status, reading);
+	if (s.loading)
+		sg_index = sg_total_length = 0;
+}
+#endif

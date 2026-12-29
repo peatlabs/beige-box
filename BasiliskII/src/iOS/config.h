@@ -108,4 +108,17 @@
 // A tablet for the old Mac, which the Pencil uses (see tablet.cpp)
 #define BEIGEBOX_TABLET 1
 
+// The old Mac can sleep in a file (see saved_state.h)
+#define BEIGEBOX_SLEEP 1
+
+/*
+ *  The emulator was made to start once and then quit. An app stays, so before each start,
+ *  main_ios.cpp puts all of the emulator's variables back to what they were when the app
+ *  started. For this, they have sections of their own. Files that go on working between two
+ *  old Macs define BEIGEBOX_KEEPS_VARIABLES.
+ */
+#ifndef BEIGEBOX_KEEPS_VARIABLES
+#pragma clang section data="__DATA,__oldmac_data" bss="__DATA,__oldmac_bss"
+#endif
+
 #endif

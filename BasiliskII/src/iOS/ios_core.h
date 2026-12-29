@@ -18,9 +18,20 @@
  *  For the app
  */
 
-// Start the old Mac. Only once: it keeps too much in global variables to start again.
-extern void CoreStart(const char *prefs_path);
+// Start the old Mac, or wake it up. There's one at a time: wait for AppMacEnded(). It sleeps in
+// the file 'sleep_path', which doesn't fit any more once a disk has changed, and is deleted when
+// the old Mac shuts down. Main thread
+extern void CoreStart(const char *prefs_path, const char *sleep_path, bool wake);
+extern bool CoreCanWake(const char *sleep_path, const char *disk_folder);
 extern void CoreSavePRAM(void);
+
+// Put it to sleep. Then comes AppMacEnded(). This may take a moment, as the old Mac can't sleep
+// in the middle of some things: CoreCancelSleep() gives up, and returns false if it's too late
+extern void CoreSleep(void);
+extern bool CoreCancelSleep(void);
+extern bool CoreSleepAndWait(double seconds);	// Before the app ends. Returns false if it didn't work
+extern void CoreRemember(void);				// Only write the file, in case iPadOS ends the app
+extern void CoreTurnOff(void);				// Pull the plug
 
 // Bring 'pixels' (x, red, green, blue in a 32-bit word) up to date with the old Mac's
 // screen. Returns false if nothing has changed since the last call. The pixels stay valid
@@ -47,7 +58,9 @@ extern void CoreSoundResume(void);			// After a phone call, for example
  */
 
 extern void AppWarning(const char *text);
-extern void AppMacEnded(const char *error);	// The old Mac is gone. NULL = it was shut down
+enum CoreEnd {CORE_SHUT_DOWN, CORE_ASLEEP, CORE_FAILED, CORE_DID_NOT_WAKE};
+extern void AppMacEnded(CoreEnd how, const char *error);	// The old Mac is gone
+extern void AppSleepFailed(const char *error);	// It goes on
 extern void AppMIDIReady(void);				// The ports are there
 
 /*
@@ -56,5 +69,13 @@ extern void AppMIDIReady(void);				// The ports are there
 
 extern uint8_t *CoreFrameBuffer;			// In the old Mac's address space
 extern const uint32_t CORE_FRAME_BUFFER_SIZE;
+extern void VideoFree(void);
+
+// The app may call when the old Mac isn't there, or is just ending
+struct CoreUse {
+	CoreUse(void);
+	~CoreUse();
+	bool ok;
+};
 
 #endif

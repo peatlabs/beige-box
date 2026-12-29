@@ -28,6 +28,7 @@
 
 #include "cpu_emulation.h"
 #include "main.h"
+#include "saved_state.h"
 #include "emul_op.h"
 
 extern int intlev(void);	// From baisilisk_glue.cpp
@@ -1324,8 +1325,16 @@ static void do_trace (void)
 // a crashed one may do forever
 void (*InterruptHeldOffHook)(void) = NULL;
 
+#ifdef BEIGEBOX_SLEEP
+static int execute_depth = 0;		// 1 = not within an Execute68k()
+#endif
+
 int m68k_do_specialties (void)
 {
+#ifdef BEIGEBOX_SLEEP
+	if (SleepWanted)
+		SleepNow(execute_depth == 1);
+#endif
 #if USE_JIT
 	// Block was compiled
 	SPCFLAGS_CLEAR( SPCFLAG_JIT_END_COMPILE );
@@ -1397,6 +1406,9 @@ void m68k_execute (void)
 #if USE_JIT
 	++m68k_execute_depth;
 #endif
+#ifdef BEIGEBOX_SLEEP
+	++execute_depth;
+#endif
 	for (;;) {
 		if (quit_program)
 			break;
@@ -1404,6 +1416,9 @@ void m68k_execute (void)
 	}
 #if USE_JIT
 	--m68k_execute_depth;
+#endif
+#ifdef BEIGEBOX_SLEEP
+	--execute_depth;
 #endif
 }
 
@@ -1521,3 +1536,22 @@ void m68k_dumpstate (uaecptr *nextpc)
 	if (nextpc)
 		printf ("next PC: %08x\n", *nextpc);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void CPUState(SavedState &s)
+{
+	regstruct r = regs;
+	r.pc = m68k_getpc();
+	r.pc_p = r.pc_oldp = NULL;
+	s.part(FOURCC('C','P','U',' '));
+	s.values(r, regflags, caar, cacr, tc, itt0, itt1, dtt0, dtt1, mmusr, urp, srp, last_trace_ad);
+	if (!s.loading || !s.ok)
+		return;
+	regs = r;
+	m68k_setpc(r.pc);
+	fill_prefetch_0();
+	quit_program = false;
+	SPCFLAGS_SET( SPCFLAG_INT );
+}
+#endif

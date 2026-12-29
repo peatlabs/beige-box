@@ -45,6 +45,7 @@
 #include "emul_op.h"
 #include "prefs.h"
 #include "ether.h"
+#include "saved_state.h"
 #include "ether_defs.h"
 
 #ifndef NO_STD_NAMESPACE
@@ -586,4 +587,14 @@ EthernetPacket::~EthernetPacket()
 }
 #else
 void EtherResetCachedAllocation() { }
+#endif
+
+
+#ifdef BEIGEBOX_SLEEP
+void EtherState(SavedState &s)
+{
+	s.part(FOURCC('E','T','H','R'));
+	s.same(net_open);
+	s.values(ether_data, ether_packet, n_ether_packets);
+}
 #endif

@@ -34,6 +34,7 @@
 #include "adb.h"
 #include "slot_rom.h"
 #include "sticky_menus.h"
+#include "saved_state.h"
 #include "host_menus.h"
 
 #define DEBUG 0
@@ -227,3 +228,17 @@ void StickyMenusTick(void)
 	}
 	B2_unlock_mutex(lock);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void StickyMenusState(SavedState &s)
+{
+	s.part(FOURCC('S','T','C','K'));
+	if (lock == NULL)					// Reset() makes it, but a Mac that wakes up has no reset
+		lock = B2_create_mutex();
+	B2_lock_mutex(lock);
+	s.values(originals, installed, enabled, button_down, can_open, menu_open, staying, closing_click, cancel_ticks);
+	s.values(mouse_x, mouse_y, down_x, down_y);
+	B2_unlock_mutex(lock);
+}
+#endif

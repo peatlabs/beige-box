@@ -102,6 +102,7 @@ extern "C" {
 #include "prefs.h"
 #include "user_strings.h"
 #include "ether.h"
+#include "saved_state.h"
 #include "ether_defs.h"
 
 #ifndef NO_STD_NAMESPACE
@@ -563,10 +564,19 @@ open_error:
  *  Deinitialization
  */
 
+#ifdef BEIGEBOX_SLEEP
+extern "C" void slirp_close_all(void);
+extern "C" uint8_t client_ethaddr[6];		// In slirp, which learns it when the old Mac looks for its router
+#endif
+
 void ether_exit(void)
 {
 	// Stop reception threads
 	stop_thread();
+#ifdef BEIGEBOX_SLEEP
+	if (net_if_type == NET_IF_SLIRP)
+		slirp_close_all();
+#endif
 
 	// Shut down TUN/TAP interface
 	if (net_if_type == NET_IF_TUNTAP)
@@ -1413,4 +1423,23 @@ static int read_packet()
 	return ret;
 }
 
+#endif
+
+
+#ifdef BEIGEBOX_SLEEP
+void EtherDeviceState(SavedState &s)
+{
+	std::vector<uint32> list;
+	for (map<uint16, uint32>::iterator i = net_protocols.begin(); i != net_protocols.end(); ++i) {
+		list.push_back(i->first);
+		list.push_back(i->second);
+	}
+	s.list(list);
+	s.value(client_ethaddr);
+	if (!s.loading)
+		return;
+	net_protocols.clear();
+	for (size_t i = 0; i + 1 < list.size(); i += 2)
+		net_protocols[list[i]] = list[i + 1];
+}
 #endif

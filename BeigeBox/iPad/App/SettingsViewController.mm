@@ -1,5 +1,5 @@
 /*
- *  StartViewController.mm - Beige Box for iPad: the screen before the old Mac starts
+ *  SettingsViewController.mm - Beige Box for iPad: the screen before the old Mac starts
  *
  *  Beige Box (C) 2026, based on Basilisk II (C) 1997-2008 Christian Bauer
  *
@@ -12,26 +12,29 @@
 #import "App.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
+enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 
-@interface StartViewController () <UIDocumentPickerDelegate>
+@interface SettingsViewController () <UIDocumentPickerDelegate, UITextFieldDelegate>
 @end
 
-@implementation StartViewController {
+@implementation SettingsViewController {
+	Machine *_machine;
 	NSArray<NSString *> *_disks;
 	int _copying;
 }
 
-- (instancetype)init
+- (instancetype)initWithMachine:(Machine *)machine
 {
-	return [super initWithStyle:UITableViewStyleInsetGrouped];
+	self = [super initWithStyle:UITableViewStyleInsetGrouped];
+	_machine = machine;
+	return self;
 }
 
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
-	self.title = @"Beige Box";
-	self.navigationController.navigationBar.prefersLargeTitles = YES;
+	self.title = _machine.name;
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
 	// Files may have come in through the Files app
 	[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reload) name:UIApplicationDidBecomeActiveNotification object:nil];
 	[self reload];
@@ -39,13 +42,13 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 
 - (void)reload
 {
-	_disks = Machine.shared.disks;
+	_disks = _machine.disks;
 	[self.tableView reloadData];
 }
 
 - (BOOL)ready
 {
-	return Machine.shared.rom != nil && _copying == 0;
+	return _machine.rom != nil && _copying == 0;
 }
 
 
@@ -58,7 +61,6 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s
 {
 	switch (s) {
-		case SECTION_ROM: return 1;
 		case SECTION_DISKS: return _disks.count + 1;
 		case SECTION_MACHINE: return 2;
 		default: return 1;
@@ -67,7 +69,7 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s
 {
-	return s == SECTION_ROM ? @"ROM" : s == SECTION_DISKS ? @"Disks" : s == SECTION_MACHINE ? @"Old Mac" : nil;
+	return s == SECTION_NAME ? @"Name" : s == SECTION_ROM ? @"ROM" : s == SECTION_DISKS ? @"Disks" : s == SECTION_MACHINE ? @"Old Mac" : nil;
 }
 
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
@@ -75,7 +77,7 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 	if (s == SECTION_ROM)
 		return @"A ROM file from a 68K Mac, such as a Quadra 650.";
 	if (s == SECTION_DISKS)
-		return @"Beige Box works on its own copies, in its folder in the Files app. The old Mac starts up from the first disk. The Shared folder there is a disk in the old Mac, too.";
+		return @"Beige Box works on its own copies, in its folder in the Files app. The old Mac starts up from the first disk, and two old Macs can share one if they take turns. The Shared folder there is a disk in the old Mac, too.";
 	return nil;
 }
 
@@ -97,21 +99,31 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path
 {
-	Machine *m = Machine.shared;
+	Machine *m = _machine;
 	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
 	UIListContentConfiguration *c = UIListContentConfiguration.cellConfiguration;
 	cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	NSMutableArray *actions = [NSMutableArray array];
 
-	if (path.section == SECTION_ROM) {
+	if (path.section == SECTION_NAME) {
+		UITextField *f = [[UITextField alloc] initWithFrame:CGRectInset(cell.contentView.bounds, 20, 0)];
+		f.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		f.text = m.name;
+		f.accessibilityLabel = @"Name";
+		f.clearButtonMode = UITextFieldViewModeWhileEditing;
+		f.returnKeyType = UIReturnKeyDone;
+		f.delegate = self;
+		[cell.contentView addSubview:f];
+		return cell;
+	} else if (path.section == SECTION_ROM) {
 		NSString *rom = m.rom;
 		c.text = rom ?: @"Choose a ROM File…";
 		c.image = [UIImage systemImageNamed:@"memorychip"];
 		if (rom == nil)
 			c.textProperties.color = self.view.tintColor;
 		cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-		if (m.roms.count > 1) {
-			for (NSString *r in m.roms)
+		if (Machine.roms.count > 1) {
+			for (NSString *r in Machine.roms)
 				[actions addObject:[self choice:r chosen:[r isEqualToString:rom] do:^{ m.rom = r; [self reload]; }]];
 			cell.accessoryView = [self popUp:actions];
 		}
@@ -188,7 +200,7 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 		return nil;
 	NSString *d = _disks[path.row];
 	return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray *) {
-		return [UIMenu menuWithChildren:@[[self choice:@"Start Up from This Disk" chosen:NO do:^{ [Machine.shared startUpFrom:d]; [self reload]; }]]];
+		return [UIMenu menuWithChildren:@[[self choice:@"Start Up from This Disk" chosen:NO do:^{ [self->_machine startUpFrom:d]; [self reload]; }]]];
 	}];
 }
 
@@ -197,33 +209,44 @@ enum { SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START, SECTIONS };
 	const BOOL rom = !picker.allowsMultipleSelection;
 	for (NSURL *url in urls) {
 		_copying++;
-		NSSet *before = [NSSet setWithArray:Machine.shared.roms];
-		[Machine.shared add:url done:^(NSError *error) {
+		NSSet *before = [NSSet setWithArray:Machine.roms];
+		[Machine add:url done:^(NSString *name, NSError *error) {
 			self->_copying--;
 			if (error)
 				ShowAlert(@"Could not copy the file", error.localizedDescription);
 			else if (rom) {
-				NSMutableSet *added = [NSMutableSet setWithArray:Machine.shared.roms];
+				NSMutableSet *added = [NSMutableSet setWithArray:Machine.roms];
 				[added minusSet:before];
 				if (added.count)
-					Machine.shared.rom = added.anyObject;
+					self->_machine.rom = added.anyObject;
 				else
 					ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file of 512 KB or 1 MB whose name ends in .rom or .bin.");
 			}
+			else
+				[self->_machine setDisk:name used:YES];
 			[self reload];
 		}];
 	}
 	[self reload];
 }
 
+- (void)textFieldDidEndEditing:(UITextField *)f
+{
+	NSString *name = [f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+	if (name.length)
+		_machine.name = name;
+	f.text = self.title = _machine.name;
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)f
+{
+	return [f resignFirstResponder];
+}
+
 - (void)start
 {
-	UIWindow *window = self.view.window;
-	if (![Machine.shared start:window.windowScene.screen.bounds.size]) {
-		ShowAlert(@"The old Mac could not start", @"Beige Box could not save its settings. Is the iPad full?");
-		return;
-	}
-	window.rootViewController = [ScreenViewController new];
+	[self.view endEditing:YES];
+	StartMachine(_machine);
 }
 
 @end

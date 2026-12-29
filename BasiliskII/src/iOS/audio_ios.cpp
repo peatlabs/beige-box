@@ -24,6 +24,7 @@
 #include "user_strings.h"
 #include "audio.h"
 #include "audio_defs.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -216,3 +217,12 @@ void audio_set_main_mute(bool mute) { main_mute = mute; }
 void audio_set_main_volume(uint32 vol) { main_volume = average(vol); }
 void audio_set_speaker_mute(bool mute) { speaker_mute = mute; }
 void audio_set_speaker_volume(uint32 vol) { speaker_volume = average(vol); }
+
+void AudioDeviceState(SavedState &s)
+{
+	s.values(sample_rate_index, sample_size_index, channel_count_index, main_volume, speaker_volume, main_mute, speaker_mute);
+	if (s.loading && s.ok && audio_open) {
+		close_audio();
+		open_audio();
+	}
+}

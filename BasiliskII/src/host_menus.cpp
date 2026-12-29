@@ -35,6 +35,7 @@
 #include "slot_rom.h"
 #include "modern_look.h"
 #include "host_menus.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -327,3 +328,12 @@ bool HostMenusSelect(M68kRegisters *r)
 		read_menus();
 	return true;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void HostMenusState(SavedState &s)
+{
+	s.part(FOURCC('M','E','N','U'));
+	s.value(block);						// The rest is read again
+}
+#endif

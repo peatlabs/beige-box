@@ -49,6 +49,7 @@
 #include "macos_util.h"
 #include "prefs.h"
 #include "serial.h"
+#include "saved_state.h"
 #include "serial_defs.h"
 #include "serial_link.h"
 #include "midi_monitor.h"
@@ -129,6 +130,11 @@ public:
 	virtual int16 close(void);
 
 	void change_device(const char *dev);
+#ifdef BEIGEBOX_SLEEP
+	void save_state(SavedState &s);
+	void pause(void) { if (opened) stop_workers(true); }
+	void go_on(void) { if (opened) start_workers(); }
+#endif
 	const char *device(void) const { return device_name; }
 
 private:
@@ -1171,3 +1177,39 @@ void *XSERDPort::output_func(void *arg)
 	}
 	return NULL;
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void XSERDPort::save_state(SavedState &s)
+{
+	s.values(is_open, cum_errors, read_pending, read_done, input_dt, write_pending, write_done, output_dt);
+	s.values(opened, primed, read_so_far, write_so_far, input_pb, output_pb, baud);
+	if (s.loading && opened) {
+		keep_requests = true;
+		connect(true);
+		start_workers();
+		if (read_done || write_done)
+			SetInterruptFlag(INTFLAG_SERIAL);
+	}
+}
+
+void SerialState(SavedState &s)
+{
+	s.part(FOURCC('S','E','R','D'));
+	for (int i = 0; i < 2; i++)
+		((XSERDPort *)the_serd_port[i])->save_state(s);
+}
+
+// The threads write to the old Mac's memory
+void SerialPause(void)
+{
+	for (int i = 0; i < 2; i++)
+		((XSERDPort *)the_serd_port[i])->pause();
+}
+
+void SerialGoOn(void)
+{
+	for (int i = 0; i < 2; i++)
+		((XSERDPort *)the_serd_port[i])->go_on();
+}
+#endif

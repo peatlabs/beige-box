@@ -29,6 +29,7 @@
 #include "scroll_wheel.h"
 #include "sticky_menus.h"
 #include "ios_core.h"
+#include "saved_state.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -158,7 +159,7 @@ static void add_modes(int width, int height, uint32 id)
 		m.y = height;
 		m.resolution_id = id;
 		m.depth = (video_depth)d;
-		m.bytes_per_row = TrivialBytesPerRow(width, m.depth);
+		m.bytes_per_row = (TrivialBytesPerRow(width, m.depth) + 3) & ~3;
 		m.user_data = 0;
 		if (m.bytes_per_row * m.y <= CORE_FRAME_BUFFER_SIZE)
 			modes.push_back(m);
@@ -171,7 +172,7 @@ bool VideoInit(bool classic)
 	const char *screen = PrefsFindString("screen");
 	if (screen)
 		sscanf(screen, "win/%d/%d", &width, &height);
-	width = std::min(std::max(width, 512), 2048) & ~15;		// Whole bytes in every depth
+	width = std::min(std::max(width, 512), 2048);
 	height = std::min(std::max(height, 342), 2048);
 
 	video_depth depth = VDEPTH_8BIT;
@@ -273,7 +274,8 @@ bool CoreCanZoom(void)
 void CoreZoom(bool in)
 {
 	const int key = in ? zoom_in_key : zoom_out_key, command = 0x37, option = 0x3a;
-	if (key == 0)
+	CoreUse use;
+	if (key == 0 || !use.ok)
 		return;
 	const bool hold_option = photoshop;		// Its zoom keys also resize the window, unless Option is held
 	ADBKeyDown(command);
@@ -365,18 +367,41 @@ void VideoInterrupt(void)			// 60 times a second
 }
 
 
+void VideoDeviceState(SavedState &s)
+{
+	pthread_mutex_lock(&screen_lock);
+	s.value(colors);
+	s.bytes(CoreFrameBuffer, mode.bytes_per_row * mode.y);
+	redraw_all = true;
+	pthread_mutex_unlock(&screen_lock);
+}
+
+// Of the old Mac that has ended
+void VideoFree(void)
+{
+	std::vector<uint8>().swap(shown);
+	std::vector<uint32_t>().swap(pixels);
+}
+
+
 /*
- *  Input. All of this comes from the app's main thread
+ *  Input. All of this comes from the app's main thread, also when there's no old Mac
  */
 
 void CorePointerMoved(int x, int y)
 {
+	CoreUse use;
+	if (!use.ok)
+		return;
 	if (!StickyMenusMouseMoved(x, y))
 		ADBMouseMoved(x, y);
 }
 
 void CoreButton(int button, bool down)
 {
+	CoreUse use;
+	if (!use.ok)
+		return;
 	if (button == 0)
 		down ? StickyMenusMouseDown() : StickyMenusMouseUp();
 	else
@@ -390,16 +415,23 @@ void CorePressure(float pressure)
 
 void CoreScroll(int lines_down, int lines_right)
 {
+	CoreUse use;
+	if (!use.ok)
+		return;
 	ScrollPointer(-1, -1);
 	ScrollWheel(lines_down, lines_right);
 }
 
 void CoreKey(int code, bool down)
 {
+	CoreUse use;
+	if (!use.ok)
+		return;
 	down ? ADBKeyDown(code) : ADBKeyUp(code);
 }
 
 bool CoreCancelMenu(void)
 {
-	return StickyMenusCancel();
+	CoreUse use;
+	return use.ok && StickyMenusCancel();
 }

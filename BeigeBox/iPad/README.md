@@ -1,7 +1,7 @@
 # Beige Box for iPad
 
-A first version: one 68K Mac (Basilisk II) on iPadOS 17 or later, with keyboard,
-trackpad, touch or Apple Pencil, sound, a shared folder, and both serial ports as Core MIDI ports.
+68K Macs (Basilisk II) on iPadOS 17 or later, with keyboard, trackpad, touch or Apple Pencil,
+sound, a shared folder, and both serial ports as Core MIDI ports.
 
 ## Build
 
@@ -13,7 +13,23 @@ trackpad, touch or Apple Pencil, sound, a shared folder, and both serial ports a
    (`DEVELOPMENT_TEAM = XXXXXXXXXX`; Git ignores it). Then choose your iPad in Xcode and run.
 
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
-choose them on the start screen, which copies them there.
+choose them in an old Mac's settings, which copies them there.
+
+## Several old Macs, and sleep
+
+The first screen shows your old Macs. Tap one to start it; + makes another. Each has its own name,
+memory, disks and MIDI connections. One runs at a time.
+
+The bar above the old Mac's screen belongs to the iPad: Beige Box, MIDI and Input menus, the
+on-screen keyboard, and Sleep. Sleep keeps everything as it is, open programs included, and goes
+back to your old Macs. Tap it there to go on, even after the iPad has restarted.
+
+- Beige Box also remembers the old Mac when you leave the app, because iPadOS may end it later.
+- An old Mac only wakes up if its disks haven't changed since. Otherwise it starts up as usual. Two
+  old Macs can share a disk, but the second can't start while the first is asleep.
+- Network connections don't survive sleep; programs have to connect again.
+- A new version of Beige Box may not be able to wake an old Mac that an older one put to sleep.
+  Shut it down before you update.
 
 ## Without a trackpad
 
@@ -21,9 +37,9 @@ choose them on the start screen, which copies them there.
 - Slide to move the pointer without clicking.
 - Hold until the blue ring appears, then slide to drag.
 - Tap with two fingers for the right mouse button, slide with two to scroll.
-- "Touch Works Like a Trackpad" in the ... menu moves the pointer from where it is instead of
+- "Touch Works Like a Trackpad" in the Input menu moves the pointer from where it is instead of
   putting it under your finger, for small things. A tap then clicks where the pointer is.
-- The keyboard button (or "On-Screen Keyboard" in the ... menu) shows a Mac keyboard. Shift, Control,
+- The keyboard button (or "On-Screen Keyboard" in the Input menu) shows a Mac keyboard. Shift, Control,
   Option and Command stay down for the next key or click; tap one twice to lock it.
 
 ## Pinch to zoom
@@ -43,8 +59,11 @@ screen as well as on a trackpad. Over the palettes and in other programs they sc
 
 The old Mac has an Ethernet port that leads to whatever network the iPad is on. In its TCP/IP control
 panel, choose Ethernet and "Using DHCP Server". The iPad looks up names for it, so there's no DNS
-server to set. The Mac version's web proxy (10.0.2.2, port 8765) isn't here yet: turn it off in the
-old Mac's browser, which can then open sites that still work without https.
+server to set.
+
+Beige Box's web proxy fetches today's web sites for the old Mac's browser and makes them simple
+enough for it. Set the browser's HTTP proxy to 10.0.2.2, port 8765, or its automatic proxy
+configuration to `http://10.0.2.2:8765/proxy.pac`. Then `http://beigebox.local/` is a start page.
 
 ## Apple Pencil
 
@@ -62,6 +81,12 @@ Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see 
 - iPadOS only lets an app make MIDI ports if it has the `audio` background mode.
 - `BasiliskII/src/tablet.cpp` is the tablet: a `.Wacom` driver with the few fields that
   Photoshop 4.0 reads. Nothing in it is Wacom's. Other programs may want more of them.
-- An old Mac can't start twice in one process, so the app ends after it shuts down.
+- The emulator was made to start once. So that another old Mac can start in the same process,
+  `config.h` puts its variables into sections of their own, and `main_ios.cpp` puts their first
+  values back.
+- For sleep, each part has a function that saves and loads its variables (`saved_state.h`). If you
+  add a variable the old Mac depends on, such as the address of a routine you patched, add it there
+  and raise `SLEEP_VERSION` in `main_ios.cpp`.
+- The web proxy is the Mac version's, `BeigeBox/Proxy/Proxy.swift`.
 
 Not there yet: clipboard, a CD drive that was tested, printing, Power Macs.

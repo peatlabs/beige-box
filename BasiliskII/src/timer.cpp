@@ -22,6 +22,7 @@
 
 #include "sysdeps.h"
 #include "timer.h"
+#include "saved_state.h"
 #include "macos_util.h"
 #include "main.h"
 #include "cpu_emulation.h"
@@ -833,3 +834,46 @@ void TimerInterrupt(void)
 #endif
 #endif
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+static int64 nanoseconds(const tm_time_t &t)
+{
+	return (int64)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+void TimerState(SavedState &s)
+{
+	s.part(FOURCC('T','I','M','E'));
+	std::vector<uint32> tasks;
+	std::vector<int64> left;			// Nanoseconds. Less than 0 = it's late
+	tm_time_t t;
+	timer_current_time(t);
+	const int64 now = nanoseconds(t);
+	for (TMDesc *d = tmDescList; d; d = d->next) {
+		tasks.push_back(d->task);
+		left.push_back(nanoseconds(d->wakeup) - now);
+	}
+	s.list(tasks);
+	s.list(left);
+	if (!s.loading || !s.ok || left.size() != tasks.size())
+		return;
+
+	pthread_mutex_lock(&wakeup_time_mutex);
+	TimerReset();
+	wakeup_time = wakeup_time_max;
+	for (size_t i = tasks.size(); i-- > 0; ) {
+		TMDesc *d = new TMDesc;
+		const int64 wakeup = std::max<int64>(now + left[i], 0);
+		d->task = tasks[i];
+		d->wakeup.tv_sec = wakeup / 1000000000;
+		d->wakeup.tv_nsec = wakeup % 1000000000;
+		d->next = tmDescList;
+		tmDescList = d;
+		if ((ReadMacInt16(d->task + qType) & 0x8000) && timer_cmp_time(d->wakeup, wakeup_time) < 0)
+			wakeup_time = d->wakeup;
+	}
+	pthread_cond_signal(&wakeup_time_cond);
+	pthread_mutex_unlock(&wakeup_time_mutex);
+}
+#endif

@@ -44,6 +44,7 @@
 #include "disk.h"
 #include "slot_rom.h"
 #include "video.h"
+#include "saved_state.h"
 #include "video_defs.h"
 
 #define DEBUG 0
@@ -1166,3 +1167,33 @@ void VideoGNEFilter(M68kRegisters *r)
 	if ((int16)q.d[0] != 0)
 		printf("Beige Box: could not change the screen size (Display Manager error %d)\n", (int16)q.d[0]);
 }
+
+
+#ifdef BEIGEBOX_SLEEP
+void monitor_desc::save_state(SavedState &s)
+{
+	uint32 mode = current_mode - modes.begin();
+	s.value(mode);
+	if (mode >= modes.size()) {
+		s.ok = false;
+		return;
+	}
+	s.same(modes[mode].x);
+	s.same(modes[mode].y);
+	if (s.loading && s.ok) {
+		current_mode = modes.begin() + mode;
+		switch_to_current_mode();
+	}
+	s.values(palette, luminance_mapping, interrupts_enabled, dm_present, gamma_table, alloc_gamma_table_size);
+	s.values(current_apple_mode, current_id, preferred_apple_mode, preferred_id, slot_param);
+}
+
+void VideoState(SavedState &s)
+{
+	s.part(FOURCC('V','I','D',' '));
+	s.same((int)VideoMonitors.size());
+	if (s.ok)
+		VideoMonitors[0]->save_state(s);
+	s.values(resize_next_filter, resize_installed, resize_quiet_ticks, key_pattern, normal_pattern, alert_volume_set);
+}
+#endif
