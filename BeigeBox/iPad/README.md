@@ -36,6 +36,9 @@ With two fingers on the screen or on a trackpad:
 - In other programs, the iPad magnifies the old Mac's screen. Two fingers then move it instead of
   scrolling. Pinch until all of it is there again to go back.
 
+In Photoshop, two fingers over a picture move it with the hand tool instead of scrolling, on the
+screen as well as on a trackpad. Over the palettes and in other programs they scroll.
+
 ## Apple Pencil
 
 The Pencil draws at once, without the wait a finger needs, and a hand on the screen is ignored

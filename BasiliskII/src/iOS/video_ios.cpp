@@ -21,6 +21,7 @@
 #include "host_menus.h"
 #include "macos_util.h"
 #include <atomic>
+#include <mutex>
 #include <string>
 #include "prefs.h"
 #include "user_strings.h"
@@ -210,6 +211,7 @@ void VideoRefresh(void) {}
  */
 
 static std::atomic<int> zoom_in_key(0), zoom_out_key(0);	// Key codes, 0 = none
+static std::atomic<bool> photoshop(false);				// It's in front
 
 static bool sounds_like_zoom(const std::string &text)
 {
@@ -233,7 +235,10 @@ static void look_for_zoom(void)
 		return;
 	seen = HostMenusChanges();
 	int in = 0, out = 0;
+	bool ps = false;
 	for (const host_menu &top : HostMenus()) {
+		if (top.title.find("Photoshop") != std::string::npos)	// The list of programs has the name of the one in front
+			ps = true;
 		std::vector<const host_menu *> list = {&top};
 		for (const host_menu_item &t : top.items)
 			if (t.submenu)
@@ -257,6 +262,7 @@ static void look_for_zoom(void)
 	}
 	zoom_in_key = in;
 	zoom_out_key = out;
+	photoshop = ps;
 }
 
 bool CoreCanZoom(void)
@@ -264,22 +270,12 @@ bool CoreCanZoom(void)
 	return zoom_in_key != 0;
 }
 
-// Photoshop's zoom keys also resize the window, unless Option is held
-static bool zoom_resizes_window(void)
-{
-	const uint32 CurApName = 0x910;
-	std::string name;
-	for (int i = 1, n = ReadMacInt8(CurApName); i <= n && i < 32; i++)
-		name += (char)ReadMacInt8(CurApName + i);
-	return name.find("Photoshop") != std::string::npos;
-}
-
 void CoreZoom(bool in)
 {
 	const int key = in ? zoom_in_key : zoom_out_key, command = 0x37, option = 0x3a;
 	if (key == 0)
 		return;
-	const bool hold_option = zoom_resizes_window();
+	const bool hold_option = photoshop;		// Its zoom keys also resize the window, unless Option is held
 	ADBKeyDown(command);
 	if (hold_option)
 		ADBKeyDown(option);
@@ -290,9 +286,79 @@ void CoreZoom(bool in)
 	ADBKeyUp(command);
 }
 
+/*
+ *  Photoshop's hand tool: is a place in a picture? Anywhere else, such as on a palette, holding the
+ *  mouse button would do something. The windows of pictures have the magnification in their titles
+ */
+
+struct mac_rect {
+	int top, left, bottom, right;
+	bool has(int x, int y) const {return y >= top && y < bottom && x >= left && x < right;}
+};
+struct photoshop_window {
+	mac_rect all, inside;
+	bool picture;
+};
+static std::vector<photoshop_window> photoshop_windows;		// From front to back
+static std::mutex photoshop_lock;
+
+static uint32 pointer_at(uint32 addr)
+{
+	const uint32 p = ReadMacInt32(addr);
+	return p && !(p & 1) && p < RAMBaseMac + RAMSize - 256 ? p : 0;
+}
+
+static mac_rect region_box(uint32 addr)			// Of a handle to a region there
+{
+	const uint32 handle = pointer_at(addr), r = handle ? pointer_at(handle) : 0;
+	if (r == 0)
+		return {0, 0, 0, 0};
+	return {(int16)ReadMacInt16(r + 2), (int16)ReadMacInt16(r + 4), (int16)ReadMacInt16(r + 6), (int16)ReadMacInt16(r + 8)};
+}
+
+static void look_for_pictures(void)
+{
+	const uint32 CurApName = 0x910, WindowList = 0x9d6;
+	if (!photoshop)
+		return;
+	std::string name;
+	for (int i = 1, n = ReadMacInt8(CurApName); i <= n && i < 32; i++)
+		name += (char)ReadMacInt8(CurApName + i);
+	if (name.find("Photoshop") == std::string::npos)
+		return;						// Another program has its turn, and this would be its list
+	std::vector<photoshop_window> list;
+	uint32 w = pointer_at(WindowList);
+	for (int n = 0; w && n < 200; w = pointer_at(w + 144), n++) {
+		if (!ReadMacInt8(w + 110))	// Not visible
+			continue;
+		photoshop_window p = {region_box(w + 114), region_box(w + 118), false};
+		const uint32 handle = pointer_at(w + 134), title = handle ? pointer_at(handle) : 0;
+		for (int i = 1, l = title ? ReadMacInt8(title) : 0; i <= l; i++)
+			if (ReadMacInt8(title + i) == '%')
+				p.picture = true;
+		p.inside.bottom -= 15;		// Scroll bars
+		p.inside.right -= 15;
+		list.push_back(p);
+	}
+	std::lock_guard<std::mutex> lock(photoshop_lock);
+	photoshop_windows.swap(list);
+}
+
+bool CoreCanDragPicture(int x, int y)
+{
+	if (!photoshop)
+		return false;
+	std::lock_guard<std::mutex> lock(photoshop_lock);
+	for (const photoshop_window &w : photoshop_windows)
+		if (w.all.has(x, y))
+			return w.picture && w.inside.has(x, y);
+	return false;
+}
+
 void VideoInterrupt(void)			// 60 times a second
 {
 	look_for_zoom();
+	look_for_pictures();
 	StickyMenusSet(true);			// Menus stay open after a click, which suits a finger, too
 	StickyMenusTick();
 	VideoResizeTick();

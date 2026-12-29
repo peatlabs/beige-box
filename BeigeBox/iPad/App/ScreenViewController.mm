@@ -58,7 +58,7 @@ static bool TouchIsTrackpad(void)
 	return [NSUserDefaults.standardUserDefaults boolForKey:TRACKPAD_KEY];
 }
 
-static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
+static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_SPACE = 0x31;
 
 
 /*
@@ -91,6 +91,10 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f;
 	bool _program_zooms;			// This pinch is for the program in front
 	CGFloat _pinched;				// What it has changed since the last step, as a factor
 	CGFloat _spread;				// Distance of two fingers
+	bool _hand;						// Two fingers hold Photoshop's hand tool
+	unsigned _hands;				// Counts them, for steps that are held back
+	CGPoint _hand_from, _hand_to;	// In the old Mac's pixels
+	bool _pinching;					// On the trackpad
 	unsigned _releases;				// Counts them, for one that a Pencil doesn't wait for
 	CFTimeInterval _pencil_at;		// The Pencil was last used
 
@@ -226,6 +230,7 @@ static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
 
 - (void)pinchBegan
 {
+	[self letGoOfPicture];			// Its keys and those for zooming don't mix
 	_program_zooms = _zoom == 1 && CoreCanZoom();
 	_pinched = 1;
 }
@@ -267,6 +272,7 @@ static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
 
 - (void)pinch:(UIPinchGestureRecognizer *)g
 {
+	_pinching = g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged;
 	if (g.state == UIGestureRecognizerStateBegan)
 		[self pinchBegan];
 	if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged)
@@ -302,7 +308,7 @@ static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
 
 - (void)hover:(UIHoverGestureRecognizer *)g
 {
-	if (_touch == nil && (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged)) {
+	if (_touch == nil && !_hand && (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged)) {
 		CorePressure(-1);
 		[self pointAt:[g locationInView:self]];
 	}
@@ -317,12 +323,19 @@ static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
 {
 	const CGPoint t = [g translationInView:self];
 	[g setTranslation:CGPointZero inView:self];
-	if (g.state == UIGestureRecognizerStateBegan)
+	if (g.state == UIGestureRecognizerStateBegan) {
 		_scroll = CGPointZero;
+		if (!_pinching)
+			[self takePicture];
+	}
 	if (_zoom > 1)
 		[self panBy:t];
+	else if (_hand)
+		[self dragPictureBy:t];
 	else
 		[self scrollBy:t];
+	if (g.state != UIGestureRecognizerStateBegan && g.state != UIGestureRecognizerStateChanged)
+		[self pictureDragged:YES];
 }
 
 - (void)scrollBy:(CGPoint)t
@@ -343,6 +356,81 @@ static const CGFloat ZOOM_STEP = 1.4, MOST_ZOOM = 8;
 // button waits until the pointer is there, and stays down long enough to be seen.
 static const CFTimeInterval CLICK_DELAY = 0.05;
 static const CFTimeInterval PENCIL_DELAY = 0.02;	// Its pointer jumps at once (see ADBInterrupt())
+
+/*
+ *  Two fingers over a picture in Photoshop move it with the hand tool, which is there while
+ *  Space is held: Space, the mouse button, moving, and all of it back again
+ */
+
+- (void)takePicture
+{
+	if (_hand) {					// Again, before the last one was over: go on with it
+		_hands++;
+		return;
+	}
+	if (_pressed || _zoom > 1 || !CoreCanDragPicture((int)_pointer.x, (int)_pointer.y))
+		return;
+	_hand = _pressed = true;
+	_dragging = false;
+	_button = 0;
+	_clicks++;
+	_hand_from = _hand_to = _pointer;
+	CorePressure(-1);
+	CoreKey(MAC_SPACE, true);
+	const unsigned click = _clicks;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, CLICK_DELAY * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		if (self->_hand && click == self->_clicks)
+			[self press];			// Sets _dragging a little later
+	});
+}
+
+- (void)dragPictureBy:(CGPoint)t
+{
+	const CGFloat scale = _picture.frame.size.width > 0 ? _width / _picture.frame.size.width : 1;
+	_hand_to.x += t.x * scale;
+	_hand_to.y += t.y * scale;
+	if (_dragging)
+		[self movePointer:_hand_to];
+}
+
+- (void)pictureDragged:(BOOL)back		// Back: a trackpad's pointer doesn't move with two fingers
+{
+	if (!_hand)
+		return;
+	const unsigned hand = ++_hands;
+	const CFTimeInterval wait = _dragging ? CLICK_DELAY : 3 * CLICK_DELAY;	// It was over quickly
+	if (_dragging)
+		[self movePointer:_hand_to];
+	else
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * CLICK_DELAY * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+			if (hand == self->_hands && self->_hand)
+				[self movePointer:self->_hand_to];
+		});
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, wait * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		if (hand != self->_hands || !self->_hand)
+			return;
+		[self letGoOfPicture];
+		const unsigned click = self->_clicks;
+		const CGPoint p = self->_pointer;
+		if (back)					// Once Photoshop has seen the button come up
+			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * CLICK_DELAY * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+				if (click == self->_clicks && !self->_pressed && CGPointEqualToPoint(p, self->_pointer))
+					[self movePointer:self->_hand_from];
+			});
+	});
+}
+
+- (void)letGoOfPicture
+{
+	if (!_hand)
+		return;
+	_hand = false;
+	_hands++;
+	_clicks++;
+	[self releaseNow];
+	if (!_keys.count(MAC_SPACE))
+		CoreKey(MAC_SPACE, false);
+}
 
 static bool IsPencil(UITouch *t)
 {
@@ -378,6 +466,8 @@ static bool IsPencil(UITouch *t)
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+	if (_fingers.count == 0 || IsPencil(touches.anyObject))
+		[self letGoOfPicture];
 	for (UITouch *t in touches)
 		if (IsPencil(t)) {
 			[self pencilDown:t];
@@ -536,7 +626,8 @@ static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is pro
 /*
  *  Fingers, for an iPad without a trackpad:
  *    tap: click; slide: move the pointer without clicking; hold, then slide: drag;
- *    two fingers: tap for the right button, slide to scroll, pinch to zoom
+ *    two fingers: tap for the right button, slide to scroll or for Photoshop's hand tool,
+ *    pinch to zoom
  *  The pointer goes to the finger, or if the screen works like a trackpad, only as far as the
  *  finger moves. That's better for small things, which a finger hides.
  */
@@ -659,15 +750,18 @@ static CGFloat distance(CGPoint a, CGPoint b)
 					_gesture = PINCHING;
 					_spread = spread;
 					[self pinchBegan];
-				} else if (slid >= SLIDE_DISTANCE && slid > pinched)
+				} else if (slid >= SLIDE_DISTANCE && slid > pinched) {
 					_gesture = SCROLLING;
-				else
+					[self takePicture];
+				} else
 					break;
 			}
 			const CGPoint d = CGPointMake(m.x - _last.x, m.y - _last.y);
 			_last = m;
 			if (_zoom > 1)
 				[self panBy:d];
+			else if (_gesture == SCROLLING && _hand)
+				[self dragPictureBy:d];
 			else if (_gesture == SCROLLING)
 				[self scrollBy:d];
 			if (_gesture == PINCHING) {
@@ -686,6 +780,8 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	const BOOL held = _gesture == HOLDING && [touches containsObject:_touch];
 	if (_gesture == PINCHING)
 		[self pinchEnded];
+	if (_gesture == SCROLLING && _fingers.count == 2)
+		[self pictureDragged:NO];
 	if (held) {
 		if (_dragging && !cancelled)
 			[self followFinger:_touch];

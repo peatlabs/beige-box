@@ -38,6 +38,7 @@ extern bool CoreCancelMenu(void);			// Close a menu that stays open; false if th
 // Pinching: does the program in front have commands to zoom? Then this presses their keys
 extern bool CoreCanZoom(void);
 extern void CoreZoom(bool in);
+extern bool CoreCanDragPicture(int x, int y);	// Is that where holding Space gets Photoshop's hand tool?
 
 extern void CoreSoundResume(void);			// After a phone call, for example
 
