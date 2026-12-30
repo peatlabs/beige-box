@@ -30,9 +30,9 @@ static const uint32 MainDevice = 0x8a4;
 static const uint32 DeskCPat = 0xcd8;
 
 // GetNextEvent filter: the host puts the next filter's address (or 0) on the stack
-static const uint16 filter_code[] = {
-	0x598f,						// subq.l #4,sp
-	M68K_EMUL_OP_BEIGEBOX_GNE,
+static uint16 filter_code[] = {
+	0x4878, 0,					// pea (entry).w        see VideoResizeTick()
+	M68K_EMUL_OP_BEIGEBOX_GNE,	//                      puts the next filter's address (or 0) there
 	0x4a97,						// tst.l (sp)
 	0x6702,						// beq.s +2
 	0x4e75,						// rts
@@ -191,7 +191,9 @@ static const uint16 test_control_code[] = {
 };
 
 uint32 SlotROMTrackControl = 0, SlotROMGetMouse = 0, SlotROMTestControlProc = 0;	// Not in a slot ROM here
-static uint32 filter_proc = 0, resize_proc, new_desk_proc, copy_desk_proc, set_desk_proc, alert_volume_proc;
+static const int FILTERS = 8;
+static uint32 filter_procs[FILTERS];				// Entries of our filter
+static uint32 resize_proc, new_desk_proc, copy_desk_proc, set_desk_proc, alert_volume_proc;
 
 template <size_t N> static uint32 make_proc(const uint16 (&code)[N])
 {
@@ -204,7 +206,9 @@ template <size_t N> static uint32 make_proc(const uint16 (&code)[N])
 static volatile uint32 pending_id = 0;			// Resolution waiting to be switched to (0 = none)
 static volatile int pending_depth = -1;			// -1 = keep
 static volatile int pending_desktop = DESKTOP_KEEP;
-static uint32 next_filter = 0;					// The filter that was there before ours
+static uint32 next_filters[FILTERS];			// The filters that were there before each entry of ours
+static int entries = 0;							// Entries used so far
+static int entry = 0;							// The one that does the work: the last that was put first
 static bool installed = false;
 static int quiet_ticks = 0;						// Ticks since our filter last ran
 static int calls = 0;							// Filter calls since the last tick
@@ -235,7 +239,7 @@ void VideoGuestReset(void)
 	alert_volume_set = false;
 	ScrollReset();
 	AppearanceThemeReset();
-	if (filter_proc == 0) {
+	if (filter_procs[0] == 0) {
 		SlotROMTrackControl = make_proc(track_control_code);
 		SlotROMGetMouse = make_proc(get_mouse_code);
 		SlotROMTestControlProc = make_proc(test_control_code);
@@ -244,7 +248,10 @@ void VideoGuestReset(void)
 		copy_desk_proc = make_proc(copy_desk_code);
 		set_desk_proc = make_proc(set_desk_code);
 		alert_volume_proc = make_proc(alert_volume_code);
-		filter_proc = make_proc(filter_code);
+		for (int i = 0; i < FILTERS; i++) {
+			filter_code[1] = i;
+			filter_procs[i] = make_proc(filter_code);
+		}
 	}
 }
 
@@ -301,27 +308,44 @@ void VideoResizeTick(void)
 	calls = 0;
 	ScrollTick();
 	AppearanceThemeTick();
-	if (filter_proc == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending() && !AppearanceThemePending()))
+	if (filter_procs[0] == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending() && !AppearanceThemePending()))
 		return;
 	if (installed && ++quiet_ticks < 120)
 		return;
 	quiet_ticks = 0;
 	const uint32 current = ReadMacInt32(jGNEFilter);
-	if (current == filter_proc)
+	if (!installed)
+		entries = 0;
+	for (int i = 0; i < entries; i++)
+		if (current == filter_procs[i]) {
+			entry = i;
+			return;
+		}
+	// Another filter came before ours. It may well call ours later, when a program asks for
+	// events again, so ours goes in with another entry: with the same one, the two would call
+	// each other for ever.
+	if (entries == FILTERS)
 		return;
-	next_filter = current;
-	WriteMacInt32(jGNEFilter, filter_proc);
+	entry = entries++;
+	next_filters[entry] = current;
+	WriteMacInt32(jGNEFilter, filter_procs[entry]);
 	installed = true;
 }
 
 void VideoGNEFilter(M68kRegisters *r)
 {
-	quiet_ticks = 0;
-
+	const uint32 called = ReadMacInt32(r->a[7]);
+	if (called >= FILTERS) {
+		WriteMacInt32(r->a[7], 0);
+		return;
+	}
 	// Safety: if the filter chain ever loops back to us, stop passing calls on
 	if (++calls > 10000)
-		next_filter = 0;
-	WriteMacInt32(r->a[7], next_filter);
+		next_filters[called] = 0;
+	WriteMacInt32(r->a[7], next_filters[called]);
+	if ((int)called != entry)
+		return;
+	quiet_ticks = 0;
 	if (busy)
 		return;
 	busy = true;
