@@ -51,6 +51,8 @@ extern bool CoreCancelMenu(void);			// Close a menu that stays open; false if th
 // Pinching: does the program in front have commands to zoom? Then this presses their keys
 extern bool CoreCanZoom(void);
 extern void CoreZoom(bool in);
+extern void ArrowTick(void);
+extern bool CoreShowsArrow(void);			// Is its pointer the arrow, and not a brush or the like?
 extern bool CoreCanDragPicture(int x, int y);	// Is that where holding Space gets Photoshop's hand tool?
 
 // Disk images can come and go while the old Mac runs. It takes about a second; AppWarning() if it

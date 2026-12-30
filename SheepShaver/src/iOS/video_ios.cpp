@@ -185,6 +185,7 @@ void VideoDeviceState(SavedState &s)
 void VideoVBL(void)
 {
 	VideoResizeTick();
+	ArrowTick();
 	if (private_data != NULL && private_data->interruptsEnabled)
 		VSLDoInterruptService(private_data->vslServiceID);
 }

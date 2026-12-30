@@ -12,8 +12,10 @@
 #include "sysdeps.h"
 
 #include <sys/file.h>
+#include <atomic>
 #include <string>
 
+#include "cpu_emulation.h"
 #include "macos_util.h"
 #include "prefs.h"
 #include "sys.h"
@@ -70,6 +72,21 @@ std::vector<CoreDisk> CoreDisks(void)
 		disks.push_back(CoreDisk{d.name, d.path, d.can_eject});
 	return disks;
 }
+
+// Its pointer's picture is at $844
+static std::atomic<bool> shows_arrow(false);
+
+void ArrowTick(void)				// 60 times a second, in the old Mac's thread
+{
+	static const uint16 arrow[] = {0x4000, 0x6000, 0x7000, 0x7800, 0x7c00};	// After an empty row
+	bool same = true;
+	for (int i = 0; i < 5; i++)
+		same = same && ReadMacInt16(0x846 + 2 * i) == arrow[i];
+	shows_arrow = same;
+}
+
+bool CoreShowsArrow(void) { return shows_arrow; }
+
 
 void CoreInsertDisk(const char *path, bool read_only) { DiskInsertImage(path, read_only); }
 void CoreEjectDisk(const char *path) { DiskEjectImage(path); }

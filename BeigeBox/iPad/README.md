@@ -52,7 +52,8 @@ back to your old Macs. Tap it there to go on, even after the iPad has restarted.
 
 - Tap to click, tap twice to double-click.
 - Slide to move the pointer without clicking.
-- Hold until the blue ring appears, then slide to drag.
+- Hold until the blue ring appears, then slide to drag. A small slide doesn't move anything yet, so
+  icons stay where they are when you tap twice.
 - Tap with two fingers for the right mouse button, slide with two to scroll.
 - "Touch Works Like a Trackpad" in the Input menu moves the pointer from where it is instead of
   putting it under your finger, for small things. A tap then clicks where the pointer is.
@@ -92,7 +93,7 @@ old Mac doesn't have, such as emoji, turn into question marks.
 ## Apple Pencil
 
 The Pencil draws at once, without the wait a finger needs, and a hand on the screen is ignored
-while you draw. The old Mac sees a pen on a Wacom tablet, so paint programs that know those get
+while you draw. Where the old Mac shows its arrow, a tap may slide a little, too. The old Mac sees a pen on a Wacom tablet, so paint programs that know those get
 its pressure: in Photoshop 4.0, choose what it changes under "Stylus Pressure" in the
 Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see a mouse.
 

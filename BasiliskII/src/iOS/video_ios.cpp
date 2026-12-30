@@ -359,6 +359,7 @@ bool CoreCanDragPicture(int x, int y)
 
 void VideoInterrupt(void)			// 60 times a second
 {
+	ArrowTick();
 	look_for_zoom();
 	look_for_pictures();
 	StickyMenusSet(true);			// Menus stay open after a click, which suits a finger, too

@@ -129,6 +129,9 @@ static const int MAC_CAPS_LOCK = 0x39, MAC_ESCAPE = 0x35, MAC_POWER = 0x7f, MAC_
 	CGPoint _start, _last;			// Where the finger came down, and was last
 	CGPoint _anchor;				// Where the pointer was put for that
 	CFTimeInterval _began;
+	CGPoint _held;					// Where the finger was when holding began
+	bool _moved;					// Far enough since then to drag
+	bool _steady;					// The Pencil points, and doesn't draw
 	CGPoint _tapped;				// The last tap, for double-clicks
 	CFTimeInterval _tapped_at;
 	CAShapeLayer *_ring;
@@ -610,6 +613,19 @@ static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is pro
 static const CFTimeInterval PENCIL_END = 0.03;	// Programs need a few samples of the last point
 static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click right after another
 
+// Where the old Mac shows its arrow, the Pencil doesn't draw. A tap often slides a little there, and
+// would move icons, so they wait until the Pencil has gone further, less far once it isn't a tap any more
+static const CFTimeInterval PENCIL_HOLD_TIME = 0.5;
+static const CGFloat PENCIL_QUICK_DISTANCE = 18, PENCIL_DRAG_DISTANCE = 6;
+
+static const CFTimeInterval DOUBLE_TAP_TIME = 0.5;
+static const CGFloat DOUBLE_TAP_DISTANCE = 25;	// The old Mac wants both clicks in nearly the same place
+
+static CGFloat distance(CGPoint a, CGPoint b)
+{
+	return hypot(a.x - b.x, a.y - b.y);
+}
+
 - (void)pencilDown:(UITouch *)pencil
 {
 	if (_touch && _gesture != HOLDING)
@@ -626,6 +642,14 @@ static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click ri
 	_button = 0;
 	_dragging = false;
 	_clicks++;
+	_began = CACurrentMediaTime();
+	_start = _anchor = [pencil preciseLocationInView:self];
+	[self pointAt:_start];
+	_steady = CoreShowsArrow() && !CoreCanDragPicture((int)_pointer.x, (int)_pointer.y);
+	_moved = !_steady;
+	if (_steady && _began - _tapped_at < DOUBLE_TAP_TIME && distance(_start, _tapped) < DOUBLE_TAP_DISTANCE)
+		_anchor = _tapped;
+	[self pointAt:_anchor];
 	[self followPencil:pencil];
 	const CFTimeInterval wait = _released_at + PENCIL_GAP - CACurrentMediaTime();
 	if (wait <= 0) {
@@ -650,16 +674,22 @@ static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click ri
 	// Ordinary strokes use only about a quarter of the Pencil's range
 	const CGFloat most = pencil.maximumPossibleForce;
 	CorePressure(most > 0 ? pow(MIN(MAX(pencil.force / most, 0), 1), 0.6) : 0.5);
-	[self pointAt:[pencil preciseLocationInView:self]];
 	_pencil_at = CACurrentMediaTime();
+	const CGPoint p = [pencil preciseLocationInView:self];
+	if (!_moved && CoreShowsArrow() && distance(p, _start) < (_pencil_at - _began < PENCIL_HOLD_TIME ? PENCIL_QUICK_DISTANCE : PENCIL_DRAG_DISTANCE))
+		return;						// A tap, so far
+	_moved = true;
+	[self pointAt:p];
 }
 
 - (void)pencilUp
 {
 	// The pressure stays as it was: the old Mac may still be painting the end of the stroke
-	if (_dragging)
+	if (_dragging && _moved)
 		[self pointAt:[_touch preciseLocationInView:self]];
 	_pencil_at = CACurrentMediaTime();
+	_tapped = _anchor;
+	_tapped_at = _moved ? 0 : _pencil_at;
 	_touch = nil;
 	_clicks++;
 	const CFTimeInterval now = CACurrentMediaTime();
@@ -686,14 +716,11 @@ static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click ri
  *  finger moves. That's better for small things, which a finger hides.
  */
 
-static const CFTimeInterval HOLD_TIME = 0.35;
+static const CFTimeInterval HOLD_TIME = 0.6;
 static const CGFloat SLIDE_DISTANCE = 8;		// A finger never stays quite still
-static const CGFloat DOUBLE_TAP_DISTANCE = 25;	// The old Mac wants both clicks in nearly the same place
-
-static CGFloat distance(CGPoint a, CGPoint b)
-{
-	return hypot(a.x - b.x, a.y - b.y);
-}
+static const CFTimeInterval QUICK_TIME = 0.25;	// A quick tap slides more
+static const CGFloat QUICK_DISTANCE = 20;
+static const CGFloat DRAG_DISTANCE = 10;		// What's held stays where it is until then
 
 - (CGPoint)middleOfFingers
 {
@@ -723,7 +750,7 @@ static CGFloat distance(CGPoint a, CGPoint b)
 		_gesture = WAITING;
 		_began = CACurrentMediaTime();
 		_start = _last = _anchor = [_fingers[0] locationInView:self];
-		if (_began - _tapped_at < 0.5 && distance(_start, _tapped) < DOUBLE_TAP_DISTANCE)
+		if (_began - _tapped_at < DOUBLE_TAP_TIME && distance(_start, _tapped) < DOUBLE_TAP_DISTANCE)
 			_anchor = _tapped;
 		if (!TouchIsTrackpad())
 			[self pointAt:_anchor];
@@ -751,6 +778,8 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	_dragging = false;
 	_clicks++;
 	[self press];
+	_held = _last = [_touch locationInView:self];
+	_moved = false;
 	_ring.position = _last;
 	_ring.opacity = 1;
 }
@@ -758,6 +787,9 @@ static CGFloat distance(CGPoint a, CGPoint b)
 - (void)followFinger:(UITouch *)finger
 {
 	const CGPoint p = [finger locationInView:self], d = CGPointMake(p.x - _last.x, p.y - _last.y);
+	if (_gesture == HOLDING && !_moved && distance(p, _held) < DRAG_DISTANCE)
+		return;
+	_moved = true;
 	_last = p;
 	if (_gesture == HOLDING)
 		_ring.position = p;
@@ -779,10 +811,12 @@ static CGFloat distance(CGPoint a, CGPoint b)
 - (void)fingersMoved
 {
 	switch (_gesture) {
-		case WAITING:
-			if (distance([_fingers[0] locationInView:self], _start) < SLIDE_DISTANCE)
+		case WAITING: {
+			const BOOL quick = CACurrentMediaTime() - _began < QUICK_TIME;
+			if (distance([_fingers[0] locationInView:self], _start) < (quick ? QUICK_DISTANCE : SLIDE_DISTANCE))
 				break;
 			_gesture = POINTING;
+		}
 			// fall through
 		case POINTING:
 			[self followFinger:_fingers[0]];
@@ -859,7 +893,7 @@ static CGFloat distance(CGPoint a, CGPoint b)
 
 - (void)click:(int)button at:(CFTimeInterval)when
 {
-	const CFTimeInterval wait = when - CACurrentMediaTime();
+	const CFTimeInterval wait = MAX(when, _released_at + PENCIL_GAP) - CACurrentMediaTime();
 	if (wait > 0 || _pressed) {		// The pointer isn't there yet, or the last click isn't over
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, MAX(wait, 0.01) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
 			[self click:button at:when];
