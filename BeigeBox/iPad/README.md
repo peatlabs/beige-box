@@ -19,16 +19,25 @@ for Mac OS 8.6 on a Power Mac: the same app with a PowerPC emulator. What's diff
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
 choose them in an old Mac's settings, which copies them there.
 
+## Disks
+
+"Disks…" next to an old Mac, or "Manage Disks…" in the Disks menu while it runs, shows all disk images:
+
+- Browse for Disk Images opens the iPad's file browser, and moves or copies what you choose into
+  Beige Box's folder. Images in other folders there, such as Shared, are at the end of the list.
+- The switch says whether this old Mac mounts the disk each time it starts up.
+- ••• has the rest: insert or eject it now, start up from it, make it larger, or delete it. That's for
+  good, and doesn't work while an old Mac uses the disk or sleeps with it.
+
 Disk images can be plain ones (`.img`, `.dsk`, `.hfv`, `.iso`, `.toast` and others), or compressed ones
-from Mac OS X (`.dmg`), which the old Mac can only read. It has all of them when it starts up. While it
-runs, the Disks menu in the bar at the top inserts new ones and ejects those that you're done with.
+from Mac OS X (`.dmg`), which the old Mac can only read. While it runs, the Disks menu in the bar at the top inserts new ones and ejects those that you're done with.
 Take images out of archives (`.sit`) first.
 
 CDs can be `.bin` files, too, without the `.cue` file. Their music tracks don't play yet. A `.bin` that
 isn't a CD is often a program in MacBinary format: put it into the Shared folder and open it there with
 StuffIt Expander.
 
-A disk that is too small can get larger: in the settings, tap ••• next to it, then Make Larger. Its
+A disk that is too small can get larger: tap ••• next to it, then Make Larger. Its
 files stay the same. This is for disks in the Mac OS Standard format (HFS) without partitions, and
 the iPad needs free space for the old and the new disk while it works.
 

@@ -1196,7 +1196,9 @@ const CGFloat HEADER_HEIGHT = 32;
 			[insert addObject:none];
 		}
 		done(@[[UIMenu menuWithTitle:@"Insert" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:insert],
-			[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:eject]]);
+			[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:eject],
+			[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+				item(@"Manage Disks…", @"externaldrive.badge.gearshape", ^{ [weak showDisks]; })]]]);
 	}];
 	UIStackView *left = [[UIStackView alloc] initWithArrangedSubviews:@[
 		menu(@"Beige Box", true, @[
@@ -1275,9 +1277,12 @@ const CGFloat HEADER_HEIGHT = 32;
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
 
-- (void)showMIDI
+- (void)showDisks { [self showSheet:[[DisksViewController alloc] initWithMachine:Machine.running]]; }
+- (void)showMIDI { [self showSheet:[MIDIViewController new]]; }
+
+- (void)showSheet:(UIViewController *)c
 {
-	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:[MIDIViewController new]];
+	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:c];
 	n.modalPresentationStyle = UIModalPresentationFormSheet;
 	[_screen letGo];
 	[self presentViewController:n animated:YES completion:nil];

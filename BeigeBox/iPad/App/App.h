@@ -18,7 +18,9 @@
 @property (class, readonly) Machine *running;			// or nil
 @property (class, readonly) NSArray<NSString *> *roms;	// File names
 + (Machine *)make;
-+ (void)add:(NSURL *)url done:(void (^)(NSString *name, NSError *error))done;	// Copies the file; done in the main thread
+// Copies or moves a file into the folder. done comes in the main thread, with the file's name there,
+// and a message for the user if something went wrong
++ (void)add:(NSURL *)url disk:(BOOL)disk move:(BOOL)move done:(void (^)(NSString *name, NSString *problem))done;
 - (void)remove;										// Not its disks
 
 @property NSString *name;
@@ -26,10 +28,15 @@
 @property NSString *rom;							// nil if there's none
 @property int memory;								// MB
 @property CGSize screenSize;						// Zero = fill the iPad
-- (BOOL)usesDisk:(NSString *)name;
+@property (readonly) NSString *startupDisk;			// nil if it has none
+- (BOOL)usesDisk:(NSString *)name;					// When it starts up
 - (void)setDisk:(NSString *)name used:(BOOL)used;
 - (void)startUpFrom:(NSString *)name;
 + (unsigned long long)sizeOfDisk:(NSString *)name;
++ (NSArray<NSString *> *)disksElsewhere;			// In folders in the app's folder, such as "Shared/Games.img"
++ (NSURL *)urlOfDisk:(NSString *)name;
++ (NSString *)whyDiskIsBusy:(NSString *)name;		// It can't be moved, replaced or deleted then. Otherwise nil
++ (NSString *)deleteDisk:(NSString *)name;			// For good. Returns an error or nil
 + (NSArray<NSNumber *> *)largerSizesForDisk:(NSString *)name;	// MB. None if it can't be made larger
 // Replaces the disk with a larger one with the same files. progress and done come in the main thread;
 // progress returns NO to stop, and then done gets an empty string. Otherwise it gets an error or nil
@@ -42,6 +49,7 @@
 // While it runs
 @property (readonly) NSArray<NSString *> *disksToInsert;
 - (void)insertDisk:(NSString *)name;
++ (BOOL)disk:(NSString *)name isAt:(NSString *)path;
 + (BOOL)isCD:(NSString *)name;
 - (BOOL)start:(CGSize)screen;						// Or wake it up. Returns NO if it couldn't save its settings
 - (void)forgetSleep;
@@ -56,6 +64,11 @@
 @end
 
 @interface SettingsViewController : UITableViewController
+- (instancetype)initWithMachine:(Machine *)machine;
+@end
+
+// The disk images there are, and which of them an old Mac has when it starts up
+@interface DisksViewController : UITableViewController
 - (instancetype)initWithMachine:(Machine *)machine;
 @end
 

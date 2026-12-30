@@ -177,6 +177,21 @@ bool CoreCanWake(const char *path, const char *disk_folder)
 	return s.ok && disks_fit(disks, disk_folder);
 }
 
+std::vector<std::string> CoreSleepingDisks(const char *path)
+{
+	std::string data;
+	std::vector<disk_stamp> disks;
+	std::vector<std::string> names;
+	if (!read_file(path, data, 64 * 1024))
+		return names;
+	SavedState s(data);
+	disk_state(s, disks);
+	for (const disk_stamp &d : disks)
+		if (s.ok)
+			names.push_back(d.name);
+	return names;
+}
+
 static std::vector<std::string> disk_paths(void)
 {
 	std::vector<std::string> paths;

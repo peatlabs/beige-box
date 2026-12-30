@@ -144,6 +144,9 @@
 		[items addObject:restart];
 	} else {
 		[items addObject:item(@"Start Up", @"power", ^{ StartMachine(m); })];
+		[items addObject:item(@"Disks…", @"internaldrive", ^{
+			[weak.navigationController pushViewController:[[DisksViewController alloc] initWithMachine:m] animated:YES];
+		})];
 		[items addObject:item(@"Settings…", @"gearshape", ^{ [weak settings:m]; })];
 	}
 	UIAction *remove = item(@"Delete…", @"trash", ^{

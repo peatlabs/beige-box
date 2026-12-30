@@ -15,6 +15,7 @@
 #include "DiskSize.h"
 #include "ios_core.h"
 #include "midi_coremidi.h"
+#include <sys/stat.h>
 
 static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s componentsSeparatedByString:@" "]]; }
 
@@ -48,6 +49,13 @@ static BOOL is_bin_disk(NSString *name)
 		(is_raw_cd(name) || is_iso(name) || file_has(name, "ER", 2, 0) || file_has(name, "BD", 2, 0x400) || file_has(name, "H+", 2, 0x400));
 }
 
+// Whether it may have a System Folder. A plain image of a disk says where it is; with partitions we don't know
+static BOOL can_start_up(NSString *name)
+{
+	const off_t folder = file_has(name, "BD", 2, 0x400) ? 0x45c : file_has(name, "H+", 2, 0x400) ? 0x450 : 0;
+	return folder == 0 || !file_has(name, "\0\0\0", 4, folder);
+}
+
 static BOOL is_dmg(NSString *ext) { return [ext isEqualToString:@"dmg"]; }
 
 static Machine *running;
@@ -75,9 +83,10 @@ static NSURL *documents(void)
 	return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
 }
 
+// Files that aren't in the folder yet have their whole path
 static NSString *path_of(NSString *name)
 {
-	return [documents() URLByAppendingPathComponent:name].path;
+	return name.absolutePath ? name : [documents() URLByAppendingPathComponent:name].path;
 }
 
 
@@ -203,6 +212,17 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	return [found sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
 }
 
+static BOOL has_disk_name(NSString *ext, unsigned long long size)
+{
+	return is_dmg(ext) || (size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr bin") containsObject:ext]);
+}
+
+static BOOL is_disk(NSString *name)
+{
+	NSString *ext = name.pathExtension.lowercaseString;
+	return has_disk_name(ext, [Machine sizeOfDisk:name]) && (![ext isEqualToString:@"bin"] || is_bin_disk(name));
+}
+
 + (NSArray<NSString *> *)roms
 {
 	return files_with(^BOOL(NSString *ext, unsigned long long size) {
@@ -218,9 +238,7 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 - (NSArray<NSString *> *)disks
 {
 	NSArray *roms = Machine.roms;
-	NSArray *found = files_with(^BOOL(NSString *ext, unsigned long long size) {
-		return is_dmg(ext) || (size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr bin") containsObject:ext]);
-	});
+	NSArray *found = files_with(^BOOL(NSString *ext, unsigned long long size) { return has_disk_name(ext, size); });
 	NSString *first = _settings[@"StartupDisk"];
 	NSMutableArray *disks = [NSMutableArray array];
 	for (NSString *d in found)
@@ -234,6 +252,39 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 		}
 	return disks;
 }
+
+// Without a choice it's the first one that isn't a CD and has a System Folder
+- (NSString *)startupDisk
+{
+	NSString *chosen = _settings[@"StartupDisk"], *first = nil;
+	for (NSString *d in self.usedDisks) {
+		if ([d isEqualToString:chosen])
+			return d;
+		if (first == nil && !is_cd(d) && can_start_up(d))
+			first = d;
+	}
+	return first;
+}
+
++ (NSArray<NSString *> *)disksElsewhere
+{
+	NSMutableArray *found = [NSMutableArray array];
+	NSDirectoryEnumerator<NSString *> *files = [NSFileManager.defaultManager enumeratorAtPath:documents().path];
+	int count = 0;
+	for (NSString *name in files) {
+		NSString *last = name.lastPathComponent;
+		if (++count > 20000)				// Somebody's whole archive
+			break;
+		if ([files.fileAttributes.fileType isEqualToString:NSFileTypeDirectory]) {
+			if ([last hasPrefix:@"."] || [name isEqualToString:@"Shared/Trash"] || [last.pathExtension isEqualToString:@"sparsebundle"])
+				[files skipDescendants];
+		} else if (files.level > 1 && ![last hasPrefix:@"."] && is_disk(name))
+			[found addObject:name];
+	}
+	return [found sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+
++ (NSURL *)urlOfDisk:(NSString *)name { return [NSURL fileURLWithPath:path_of(name)]; }
 
 - (NSString *)rom
 {
@@ -284,14 +335,67 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	return sizes;
 }
 
+static BOOL same_file(const struct stat &a, const struct stat &b) { return a.st_dev == b.st_dev && a.st_ino == b.st_ino; }
+
++ (BOOL)disk:(NSString *)name isAt:(NSString *)path
+{
+	struct stat a, b;
+	return stat(path_of(name).fileSystemRepresentation, &a) == 0 && stat(path.fileSystemRepresentation, &b) == 0 && same_file(a, b);
+}
+
+// The old Mac may have a disk in a drive that isn't on its desktop. It has the file open then
+static BOOL is_open(NSString *name)
+{
+	struct stat file, st;
+	if (stat(path_of(name).fileSystemRepresentation, &file))
+		return NO;
+	for (int fd = getdtablesize() - 1; fd >= 0; fd--)
+		if (fstat(fd, &st) == 0 && same_file(st, file))
+			return YES;
+	return NO;
+}
+
++ (NSString *)whyDiskIsBusy:(NSString *)name
+{
+	if (running) {
+		for (const CoreDisk &d : CoreDisks())
+			if ([self disk:name isAt:@(d.path.c_str())])
+				return [NSString stringWithFormat:d.can_eject ? @"“%@” is using it. Eject it first." :
+					@"“%@” started up from it. Shut it down first.", running.name];
+		if (is_open(name))
+			return [NSString stringWithFormat:@"“%@” is using it. Shut it down first.", running.name];
+	}
+	for (Machine *m in Machine.all)
+		if (m.asleep)
+			for (const std::string &d : CoreSleepingDisks(m.sleepPath.fileSystemRepresentation))
+				if ([self disk:name isAt:path_of(@(d.c_str()))])
+					return [NSString stringWithFormat:@"“%@” is asleep and uses it. Wake it up and shut it down first.", m.name];
+	return nil;
+}
+
++ (NSString *)deleteDisk:(NSString *)name
+{
+	NSString *why = [self whyDiskIsBusy:name];
+	NSError *error = nil;
+	if (why)
+		return why;
+	if (![NSFileManager.defaultManager removeItemAtPath:path_of(name) error:&error])
+		return error.localizedDescription;
+	for (Machine *m in Machine.all) {		// Another one may get this name
+		[m setDisk:name used:YES];
+		if ([m->_settings[@"StartupDisk"] isEqualToString:name]) {
+			[m->_settings removeObjectForKey:@"StartupDisk"];
+			[m save];
+		}
+	}
+	return nil;
+}
+
 + (NSString *)whyDiskCantGrow:(NSString *)name to:(unsigned long long)size
 {
-	for (Machine *m in Machine.all) {
-		if (m == running && [m.lastDisks containsObject:name])
-			return [NSString stringWithFormat:@"“%@” is using it. Shut it down first.", m.name];
-		if (m.asleep && [m.lastDisks containsObject:name])
-			return [NSString stringWithFormat:@"“%@” is asleep and uses it. Wake it up and shut it down first.", m.name];
-	}
+	NSString *busy = [self whyDiskIsBusy:name];
+	if (busy)
+		return busy;
 	// The old one stays until the new one is done. That one has holes, which fill up later
 	NSNumber *space = nil;
 	[documents() getResourceValue:&space forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
@@ -351,32 +455,85 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	});
 }
 
-+ (void)add:(NSURL *)url done:(void (^)(NSString *, NSError *))done
+// The name of a new file, never of one that's there: it may be a disk with somebody's work on it
+static NSURL *new_file(NSString *name)
 {
-	NSURL *folder = documents();
-	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-		const BOOL scoped = [url startAccessingSecurityScopedResource];
-		NSFileManager *fm = NSFileManager.defaultManager;
-		// Never over a file that's there: it may be a disk with somebody's work on it
-		NSString *base = url.lastPathComponent.stringByDeletingPathExtension, *ext = url.pathExtension;
-		NSURL *to = [folder URLByAppendingPathComponent:url.lastPathComponent];
-		for (int i = 2; [fm fileExistsAtPath:to.path]; i++) {
-			NSString *name = [NSString stringWithFormat:@"%@ %d", base, i];
-			to = [folder URLByAppendingPathComponent:ext.length ? [name stringByAppendingPathExtension:ext] : name];
+	NSString *base = name.stringByDeletingPathExtension, *ext = name.pathExtension;
+	NSURL *to = [documents() URLByAppendingPathComponent:name];
+	for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:to.path]; i++) {
+		NSString *other = [NSString stringWithFormat:@"%@ %d", base, i];
+		to = [documents() URLByAppendingPathComponent:ext.length ? [other stringByAppendingPathExtension:ext] : other];
+	}
+	return to;
+}
+
+// Returns a message for the user if something went wrong. 'name' is nil if the file isn't there then
+static NSString *add_file(NSURL *url, BOOL disk, BOOL move, NSString **name)
+{
+	NSFileManager *fm = NSFileManager.defaultManager;
+	NSString *last = url.lastPathComponent;
+	if ([Machine disk:last isAt:url.path]) {	// It was chosen in our own folder
+		*name = last;
+		return !disk || is_disk(last) ? nil : @"This isn't a disk image Beige Box can use.";
+	}
+	NSString *part = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+	__block NSString *problem = nil;
+	__block NSURL *to = nil;
+	NSError *coordination = nil;		// Files in iCloud are downloaded first
+	[[NSFileCoordinator new] coordinateReadingItemAtURL:url options:0 error:&coordination byAccessor:^(NSURL *from) {
+		NSError *e = nil;
+		if (disk && !is_disk(from.path))
+			problem = @"This isn't a disk image Beige Box can use. It takes .img, .dsk, .iso, .toast and similar files. "
+				"Take images out of archives first.";
+		// Under another name until it's complete, so that no old Mac gets half a disk
+		else if (![fm copyItemAtPath:from.path toPath:part error:&e])
+			problem = e.localizedDescription;
+		else if ([Machine sizeOfDisk:part] != [Machine sizeOfDisk:from.path])
+			problem = @"The copy isn't complete.";
+		else {	// Images from a locked folder or a download may be read-only
+			[fm setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:part error:nil];
+			to = new_file(last);
+			if (![fm moveItemAtPath:part toPath:to.path error:&e]) {
+				problem = e.localizedDescription;
+				to = nil;
+			}
 		}
-		__block NSError *error = nil;
-		NSError *coordination = nil;		// Files in iCloud are downloaded first
-		[[NSFileCoordinator new] coordinateReadingItemAtURL:url options:0 error:&coordination byAccessor:^(NSURL *from) {
-			NSError *e = nil;
-			if (![fm copyItemAtURL:from toURL:to error:&e])
-				error = e;
-			else	// Images from a locked folder or a download may be read-only
-				[fm setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:to.path error:nil];
-		}];
+	}];
+	unlink(part.fileSystemRepresentation);
+	*name = to.lastPathComponent;
+	if (to == nil)
+		return problem ?: coordination.localizedDescription ?: @"The file could not be read.";
+	if (!move)
+		return nil;
+	__block NSError *error = nil;
+	coordination = nil;
+	[[NSFileCoordinator new] coordinateWritingItemAtURL:url options:NSFileCoordinatorWritingForDeleting error:&coordination byAccessor:^(NSURL *old) {
+		NSError *e = nil;
+		if (![fm removeItemAtURL:old error:&e])
+			error = e;
+	}];
+	return coordination || error ? @"It was copied, but the original could not be deleted. It's still where it was." : nil;
+}
+
++ (void)add:(NSURL *)url disk:(BOOL)disk move:(BOOL)move done:(void (^)(NSString *, NSString *))done
+{
+	static dispatch_queue_t queue = dispatch_queue_create("Files", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+	UIApplication *app = UIApplication.sharedApplication;
+	__block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithName:@"New disk" expirationHandler:^{
+		[app endBackgroundTask:task];
+		task = UIBackgroundTaskInvalid;
+	}];
+	dispatch_async(queue, ^{
+		const BOOL scoped = [url startAccessingSecurityScopedResource];
+		NSString *name = nil;
+		NSString *problem = add_file(url, disk, move, &name);
 		if (scoped)
 			[url stopAccessingSecurityScopedResource];
-		NSError *result = coordination ?: error;
-		dispatch_async(dispatch_get_main_queue(), ^{ done(to.lastPathComponent, result); });
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (task != UIBackgroundTaskInvalid)
+				[app endBackgroundTask:task];
+			done(name, problem);
+		});
 	});
 }
 

@@ -25,6 +25,7 @@
 // the old Mac shuts down. Main thread
 extern void CoreStart(const char *prefs_path, const char *sleep_path, bool wake);
 extern bool CoreCanWake(const char *sleep_path, const char *disk_folder);
+extern std::vector<std::string> CoreSleepingDisks(const char *sleep_path);	// That have to stay the same for it, in the folder
 extern void CoreSavePRAM(void);
 
 // Put it to sleep. Then comes AppMacEnded(). This may take a moment, as the old Mac can't sleep
