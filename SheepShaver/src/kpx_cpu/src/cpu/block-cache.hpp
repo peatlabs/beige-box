@@ -44,6 +44,7 @@ private:
 	entry *						cache_tags[HASH_SIZE];
 	entry *						active;
 	entry *						dormant;
+	uintptr						longest;		// Distance from the start of a block to its last instruction
 
 	uint32 cacheline(uintptr addr) const {
 		return (addr >> 2) & HASH_MASK;
@@ -92,6 +93,7 @@ void block_cache< block_info, block_allocator >::initialize()
 {
 	for (int i = 0; i < HASH_SIZE; i++)
 		cache_tags[i] = NULL;
+	longest = 0;
 }
 
 template< class block_info, template<class T> class block_allocator >
@@ -123,11 +125,13 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 		return;
 
 	entry *p, *q;
-	if (cacheline(start) < cacheline(end - 1)) {
+	// Blocks are listed by where they start, and one from before the range may reach into it
+	const uintptr first = start > longest ? start - longest : 0;
+	const uintptr count = ((end - 1) >> 2) - (first >> 2) + 1;
+	if (count < HASH_SIZE) {
 		// Optimize for short ranges flush
-		const int end_cl = cacheline(end - 1);
-		for (int cl = cacheline(start); cl <= end_cl; cl++) {
-			p = cache_tags[cl];
+		for (uintptr i = 0; i < count; i++) {
+			p = cache_tags[(cacheline(first) + i) & HASH_MASK];
 			while (p) {
 				q = p;
 				p = p->next_same_cl;
@@ -245,6 +249,8 @@ template< class block_info, template<class T> class block_allocator >
 void block_cache< block_info, block_allocator >::add_to_active_list(block_info *bi)
 {
 	entry * bce = (entry *)bi;
+	if (bi->max_pc > bi->pc && bi->max_pc - bi->pc > longest)
+		longest = bi->max_pc - bi->pc;
 	
 	if (active)
 		active->prev_p = &bce->next;
