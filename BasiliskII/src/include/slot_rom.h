@@ -25,7 +25,9 @@ extern bool InstallSlotROM(void);
 extern void ChecksumSlotROM(void);
 
 // Beige Box: Mac addresses of the screen resizing routines in the slot ROM
-extern uint32 SlotROMResizeFilter, SlotROMResizeProc, SlotROMNewDeskProc, SlotROMCopyDeskProc, SlotROMSetDeskProc, SlotROMAlertVolumeProc;
+const int GNE_FILTERS = 8;				// Entries of our GetNextEvent filter, see VideoResizeTick()
+extern uint32 SlotROMResizeFilters[GNE_FILTERS];
+extern uint32 SlotROMResizeProc, SlotROMNewDeskProc, SlotROMCopyDeskProc, SlotROMSetDeskProc, SlotROMAlertVolumeProc;
 extern uint32 SlotROMLookProcs[];			// Around the drawing routines (see modern_look.cpp)
 extern uint32 SlotROMStickyProcs[];		// In front of MenuSelect and PopUpMenuSelect (see sticky_menus.cpp)
 extern uint32 SlotROMSystemIconSuiteProc;	// NewIconSuite() in the system heap (see rsrc_patches.cpp)

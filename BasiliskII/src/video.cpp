@@ -995,7 +995,9 @@ int16 VideoDriverStatus(uint32 pb, uint32 dce)
 static const uint32 jGNEFilter = 0x29a;
 static const uint32 MainDevice = 0x8a4;
 static volatile uint32 resize_pending_id = 0;	// Resolution waiting to be switched to (0 = none)
-static uint32 resize_next_filter = 0;			// The filter that was there before ours
+static uint32 resize_next_filters[GNE_FILTERS];	// The filters that were there before each entry of ours
+static int resize_entries = 0;					// Entries used so far
+static int resize_entry = 0;					// The one that does the work: the last that was put first
 static bool resize_installed = false;
 static int resize_quiet_ticks = 0;				// VideoResizeTick() calls since our filter last ran
 static int resize_calls = 0;					// Filter calls since the last tick
@@ -1094,29 +1096,46 @@ void VideoResizeTick(void)
 	LowLaunchTick();
 	GuestDriveOpenTick();
 	ExtFSTick();
-	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending() && !HostMenusWanted()) || SlotROMResizeFilter == 0)
+	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending() && !HostMenusWanted()) || SlotROMResizeFilters[0] == 0)
 		return;
 	if (resize_installed && ++resize_quiet_ticks < 120)
 		return;
 	// Not installed yet, or not called for two seconds (the system replaced it):
 	// put it first in the chain, unless it's already there
 	resize_quiet_ticks = 0;
-	uint32 current = ReadMacInt32(jGNEFilter);
-	if (current == SlotROMResizeFilter)
+	const uint32 current = ReadMacInt32(jGNEFilter);
+	if (!resize_installed)
+		resize_entries = 0;
+	for (int i = 0; i < resize_entries; i++)
+		if (current == SlotROMResizeFilters[i]) {
+			resize_entry = i;
+			return;
+		}
+	// Another filter came before ours. It may well call ours later, when a program asks for
+	// events again, so ours goes in with another entry: with the same one, the two would call
+	// each other for ever.
+	if (resize_entries == GNE_FILTERS)
 		return;
-	resize_next_filter = current;
-	WriteMacInt32(jGNEFilter, SlotROMResizeFilter);
+	resize_entry = resize_entries++;
+	resize_next_filters[resize_entry] = current;
+	WriteMacInt32(jGNEFilter, SlotROMResizeFilters[resize_entry]);
 	resize_installed = true;
 }
 
 void VideoGNEFilter(M68kRegisters *r)
 {
-	resize_quiet_ticks = 0;
-
+	const uint32 entry = ReadMacInt32(r->a[7]);
+	if (entry >= GNE_FILTERS) {
+		WriteMacInt32(r->a[7], 0);
+		return;
+	}
 	// Safety: if the filter chain ever loops back to us, stop passing calls on
 	if (++resize_calls > 10000)
-		resize_next_filter = 0;
-	WriteMacInt32(r->a[7], resize_next_filter);
+		resize_next_filters[entry] = 0;
+	WriteMacInt32(r->a[7], resize_next_filters[entry]);
+	if ((int)entry != resize_entry)
+		return;
+	resize_quiet_ticks = 0;
 
 	if (resize_busy || VideoMonitors.empty())
 		return;
@@ -1194,6 +1213,6 @@ void VideoState(SavedState &s)
 	s.same((int)VideoMonitors.size());
 	if (s.ok)
 		VideoMonitors[0]->save_state(s);
-	s.values(resize_next_filter, resize_installed, resize_quiet_ticks, key_pattern, normal_pattern, alert_volume_set);
+	s.values(resize_next_filters, resize_entries, resize_entry, resize_installed, resize_quiet_ticks, key_pattern, normal_pattern, alert_volume_set);
 }
 #endif

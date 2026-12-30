@@ -48,7 +48,8 @@ static uint32 p;
 static int slot_rom_size = 0;
 
 // Beige Box: Mac addresses of the screen resizing routines
-uint32 SlotROMResizeFilter = 0, SlotROMResizeProc = 0, SlotROMNewDeskProc = 0, SlotROMCopyDeskProc = 0, SlotROMSetDeskProc = 0, SlotROMAlertVolumeProc = 0;
+uint32 SlotROMResizeFilters[GNE_FILTERS];
+uint32 SlotROMResizeProc = 0, SlotROMNewDeskProc = 0, SlotROMCopyDeskProc = 0, SlotROMSetDeskProc = 0, SlotROMAlertVolumeProc = 0;
 uint32 SlotROMLookProcs[LOOK_KINDS];
 uint32 SlotROMStickyProcs[STICKY_KINDS];
 uint32 SlotROMMenuChosenProc = 0, SlotROMSystemMenuProc = 0, SlotROMFrontProc = 0, SlotROMWindowVariantProc = 0;
@@ -330,9 +331,12 @@ bool InstallSlotROM(void)
 	Word(0x4e75);
 
 	// Beige Box: screen resizing from the host (see VideoGNEFilter() in video.cpp)
-	uint32 resizeFilter = p;			// GetNextEvent filter (jGNEFilter)
-	Word(0x598f);						// subq.l #4,sp         room for the next filter's address
-	Word(M68K_EMUL_OP_BEIGEBOX_GNE);		//                      host fills it in (or 0)
+	uint32 resizeFilters = p;			// GetNextEvent filter (jGNEFilter): each entry has its own next one
+	for (int i = 0; i < GNE_FILTERS; i++) {
+		Word(0x4878); Word(i);			// pea (i).w            which entry
+		Word(0x6000); Word((GNE_FILTERS - i) * 8 - 6);	// bra.w the end of these
+	}
+	Word(M68K_EMUL_OP_BEIGEBOX_GNE);		//                      host puts the next filter's address (or 0) there
 	Word(0x4a97);						// tst.l (sp)
 	Word(0x6702);						// beq.s +2
 	Word(0x4e75);						// rts                  on to the next filter
@@ -895,7 +899,8 @@ bool InstallSlotROM(void)
 	// Copy slot ROM to Mac ROM
 	slot_rom_size = p;
 	memcpy(ROMBaseHost + ROMSize - slot_rom_size, srom, slot_rom_size);
-	SlotROMResizeFilter = ROMBaseMac + ROMSize - slot_rom_size + resizeFilter;
+	for (int i = 0; i < GNE_FILTERS; i++)
+		SlotROMResizeFilters[i] = ROMBaseMac + ROMSize - slot_rom_size + resizeFilters + i * 8;
 	SlotROMResizeProc = ROMBaseMac + ROMSize - slot_rom_size + resizeProc;
 	SlotROMNewDeskProc = ROMBaseMac + ROMSize - slot_rom_size + newDeskProc;
 	SlotROMCopyDeskProc = ROMBaseMac + ROMSize - slot_rom_size + copyDeskProc;
