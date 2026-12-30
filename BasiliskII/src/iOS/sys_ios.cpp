@@ -18,9 +18,13 @@
 #include "prefs.h"
 #include "sys.h"
 #include "disk_unix.h"
+#include "disk.h"
+#include "ios_core.h"
 
 #define DEBUG 0
 #include "debug.h"
+
+extern disk_factory disk_dmg_factory, disk_rawcd_factory;
 
 struct mac_file_handle {
 	std::string name;
@@ -31,7 +35,51 @@ struct mac_file_handle {
 	disk_generic *disk;
 };
 
-void SysInit(void) {}
+
+/*
+ *  Inserting and ejecting while the old Mac runs
+ */
+
+static std::string quoted_name(const char *path)
+{
+	const std::string p = path;
+	return "\u201c" + p.substr(p.rfind('/') + 1) + "\u201d";
+}
+
+static void insert_failed(const char *path, bool, const char *reason)
+{
+	AppWarning((quoted_name(path) + " could not be inserted. " + reason).c_str());
+}
+
+static void eject_failed(const char *path, int error)
+{
+	std::string why = "The old Mac could not let go of it.";
+	if (error == DISK_EJECT_STARTUP)
+		why = "The old Mac started up from it.";
+	else if (error == DISK_EJECT_NO_ANSWER)
+		why = "The old Mac is busy. Close menus and dialogs in it, and try again.";
+	else if (error == fBsyErr)
+		why = "Something on it is open in the old Mac. Quit the programs that use it, and try again.";
+	AppWarning((quoted_name(path) + " could not be ejected. " + why).c_str());
+}
+
+std::vector<CoreDisk> CoreDisks(void)
+{
+	std::vector<CoreDisk> disks;
+	for (const mounted_disk &d : DiskMountedDisks())
+		disks.push_back(CoreDisk{d.name, d.path, d.can_eject});
+	return disks;
+}
+
+void CoreInsertDisk(const char *path, bool read_only) { DiskInsertImage(path, read_only); }
+void CoreEjectDisk(const char *path) { DiskEjectImage(path); }
+
+void SysInit(void)
+{
+	DiskSetInsertFailedCallback(insert_failed);
+	DiskSetEjectFailedCallback(eject_failed);
+}
+
 void SysExit(void) {}
 void SysAddFloppyPrefs(void) {}
 void SysAddDiskPrefs(void) {}
@@ -44,7 +92,11 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 		read_only = true;
 
 	disk_generic *disk = NULL;
-	const disk_generic::status st = disk_sparsebundle_factory(name, read_only, &disk);
+	disk_generic::status st = disk_sparsebundle_factory(name, read_only, &disk);
+	if (st == disk_generic::DISK_UNKNOWN)
+		st = disk_dmg_factory(name, read_only, &disk);
+	if (st == disk_generic::DISK_UNKNOWN)
+		st = disk_rawcd_factory(name, read_only, &disk);
 	if (st == disk_generic::DISK_INVALID)
 		return NULL;
 	if (st == disk_generic::DISK_VALID)

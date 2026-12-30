@@ -13,6 +13,8 @@
 #define IOS_CORE_H
 
 #include <stdint.h>
+#include <string>
+#include <vector>
 
 /*
  *  For the app
@@ -50,6 +52,16 @@ extern bool CoreCancelMenu(void);			// Close a menu that stays open; false if th
 extern bool CoreCanZoom(void);
 extern void CoreZoom(bool in);
 extern bool CoreCanDragPicture(int x, int y);	// Is that where holding Space gets Photoshop's hand tool?
+
+// Disk images can come and go while the old Mac runs. It takes about a second; AppWarning() if it
+// doesn't work. Names are in the old Mac's characters (MacRoman)
+struct CoreDisk {
+	std::string name, path;
+	bool can_eject;							// Not the one it started up from
+};
+extern std::vector<CoreDisk> CoreDisks(void);	// Those on its desktop
+extern void CoreInsertDisk(const char *path, bool read_only);
+extern void CoreEjectDisk(const char *path);
 
 extern void CoreClipboard(void);			// The app is in front again: is there something new to paste?
 

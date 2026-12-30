@@ -102,6 +102,10 @@ private:
 	size_t at;
 };
 
+// The app's folder has another path after an update: files are saved with their path within it
+extern std::string SleepShortPath(const std::string &path);
+extern std::string SleepFullPath(const std::string &path);
+
 extern void CPUState(SavedState &s);
 extern void FPUState(SavedState &s);
 extern void TimerState(SavedState &s);

@@ -21,6 +21,9 @@
 #ifndef CDROM_H
 #define CDROM_H
 
+#include <string>
+#include <vector>
+
 const int CDROMRefNum = -62;			// RefNum of driver
 const uint16 CDROMDriverFlags = 0x6d04;	// Driver flags
 
@@ -44,5 +47,13 @@ extern void CDROMOpenDone(void); // Called by CDROMOpen() once drives have been 
 
 void CDROMDrop(const char *path);
 void CDROMRemount();
+
+// For ejecting from the host (see disk.cpp)
+struct cdrom_image {
+	int drive;
+	std::string path;
+};
+extern std::vector<cdrom_image> CDROMImages(void);	// The images that are in a drive
+extern void CDROMEjectImage(int drive);		// The old Mac has let go of it
 
 #endif

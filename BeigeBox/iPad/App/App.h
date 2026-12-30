@@ -38,6 +38,11 @@
 @property (readonly) BOOL asleep;					// Its settings can't change then
 @property UIImage *picture;							// Of its screen, when it went to sleep
 - (Machine *)sleeperWithSameDisk;					// Another one, which would lose its memory
+
+// While it runs
+@property (readonly) NSArray<NSString *> *disksToInsert;
+- (void)insertDisk:(NSString *)name;
++ (BOOL)isCD:(NSString *)name;
 - (BOOL)start:(CGSize)screen;						// Or wake it up. Returns NO if it couldn't save its settings
 - (void)forgetSleep;
 + (void)ended;

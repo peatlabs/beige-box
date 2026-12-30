@@ -18,7 +18,37 @@
 
 static NSSet *extensions(NSString *s) { return [NSSet setWithArray:[s componentsSeparatedByString:@" "]]; }
 
-static BOOL is_cd(NSString *name) { return [extensions(@"iso toast cdr") containsObject:name.pathExtension.lowercaseString]; }
+static NSString *path_of(NSString *name);
+
+static BOOL file_has(NSString *name, const char *bytes, size_t length, off_t offset)
+{
+	char b[16];
+	const int fd = open(path_of(name).fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+	const BOOL same = fd >= 0 && pread(fd, b, length, offset) == (ssize_t)length && !memcmp(b, bytes, length);
+	if (fd >= 0)
+		close(fd);
+	return same;
+}
+
+// With everything that's in a CD's sectors: they begin with these bytes (see disk_rawcd.cpp)
+static BOOL is_raw_cd(NSString *name) { return file_has(name, "\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12, 0); }
+
+static BOOL is_iso(NSString *name) { return file_has(name, "CD001", 5, 0x8001); }
+
+static BOOL is_cd(NSString *name)
+{
+	NSString *ext = name.pathExtension.lowercaseString;
+	return [extensions(@"iso toast cdr") containsObject:ext] || ([extensions(@"bin img image") containsObject:ext] && (is_raw_cd(name) || is_iso(name)));
+}
+
+// Many other things are called .bin, too, such as old Mac files in MacBinary format
+static BOOL is_bin_disk(NSString *name)
+{
+	return [name.pathExtension.lowercaseString isEqualToString:@"bin"] &&
+		(is_raw_cd(name) || is_iso(name) || file_has(name, "ER", 2, 0) || file_has(name, "BD", 2, 0x400) || file_has(name, "H+", 2, 0x400));
+}
+
+static BOOL is_dmg(NSString *ext) { return [ext isEqualToString:@"dmg"]; }
 
 static Machine *running;
 
@@ -189,13 +219,19 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 {
 	NSArray *roms = Machine.roms;
 	NSArray *found = files_with(^BOOL(NSString *ext, unsigned long long size) {
-		return size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr") containsObject:ext];
+		return is_dmg(ext) || (size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr bin") containsObject:ext]);
 	});
 	NSString *first = _settings[@"StartupDisk"];
 	NSMutableArray *disks = [NSMutableArray array];
 	for (NSString *d in found)
-		if (![roms containsObject:d])
+		if (![roms containsObject:d] && (![d.pathExtension.lowercaseString isEqualToString:@"bin"] || is_bin_disk(d)))
 			[disks insertObject:d atIndex:[d isEqualToString:first] ? 0 : disks.count];
+	// Those from Mac OS X only have programs, so the old Mac shouldn't try them before its own disk
+	for (NSString *d in found)
+		if ([disks containsObject:d] && is_dmg(d.pathExtension.lowercaseString) && ![d isEqualToString:first]) {
+			[disks removeObject:d];
+			[disks addObject:d];
+		}
 	return disks;
 }
 
@@ -251,9 +287,9 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 + (NSString *)whyDiskCantGrow:(NSString *)name to:(unsigned long long)size
 {
 	for (Machine *m in Machine.all) {
-		if (m == running && [m->_settings[@"Last"][@"Disks"] containsObject:name])
+		if (m == running && [m.lastDisks containsObject:name])
 			return [NSString stringWithFormat:@"“%@” is using it. Shut it down first.", m.name];
-		if (m.asleep && [m->_settings[@"Last"][@"Disks"] containsObject:name])
+		if (m.asleep && [m.lastDisks containsObject:name])
 			return [NSString stringWithFormat:@"“%@” is asleep and uses it. Wake it up and shut it down first.", m.name];
 	}
 	// The old one stays until the new one is done. That one has holes, which fill up later
@@ -384,16 +420,53 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	return used;
 }
 
-- (Machine *)sleeperWithSameDisk
+// What it had since then: also those that were inserted
+- (NSArray<NSString *> *)lastDisks
+{
+	NSArray *disks = _settings[@"Last"][@"Disks"] ?: @[];
+	return [disks arrayByAddingObjectsFromArray:_settings[@"Inserted"] ?: @[]];
+}
+
+- (Machine *)sleeperWithDisk:(NSArray<NSString *> *)disks
 {
 	for (Machine *m in Machine.all) {
 		if (m == self || !m.asleep)
 			continue;
-		for (NSString *d in m->_settings[@"Last"][@"Disks"])
-			if (!is_cd(d) && [self.usedDisks containsObject:d])
+		for (NSString *d in m.lastDisks)
+			if (!is_cd(d) && [disks containsObject:d])
 				return m;
 	}
 	return nil;
+}
+
+- (Machine *)sleeperWithSameDisk { return [self sleeperWithDisk:self.usedDisks]; }
+
+
+/*
+ *  Inserting disks while it runs
+ */
+
++ (BOOL)isCD:(NSString *)name { return is_cd(name); }
+
+- (NSArray<NSString *> *)disksToInsert
+{
+	NSMutableArray *disks = [self.disks mutableCopy];
+	for (const CoreDisk &d : CoreDisks())
+		[disks removeObject:@(d.path.c_str()).lastPathComponent];
+	return [disks sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+
+- (void)insertDisk:(NSString *)name
+{
+	Machine *other = [self sleeperWithDisk:@[name]];
+	if (other) {
+		ShowAlert([NSString stringWithFormat:@"“%@” is asleep and uses this disk", other.name],
+			@"It would lose what it was doing. Wake it up and shut it down first.");
+		return;
+	}
+	if (![self.lastDisks containsObject:name])
+		[self set:@"Inserted" to:[_settings[@"Inserted"] ?: @[] arrayByAddingObject:name]];
+	CoreInsertDisk(path_of(name).fileSystemRepresentation, is_cd(name));
 }
 
 
@@ -410,8 +483,10 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 		CGSize size = self.screenSize;
 		if (size.width == 0)
 			size = CGSizeMake(floor(screen.width), floor(screen.height));
+		[self set:@"Inserted" to:@[]];
 		// Files may come and go while it sleeps
-		[self set:@"Last" to:@{@"ROM": self.rom, @"Disks": self.usedDisks, @"Screen": NSStringFromCGSize(size)}];
+		NSArray *cds = [self.usedDisks filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *d, NSDictionary *) { return is_cd(d); }]];
+		[self set:@"Last" to:@{@"ROM": self.rom, @"Disks": self.usedDisks, @"CDs": cds, @"Screen": NSStringFromCGSize(size)}];
 	}
 	NSString *rom = _settings[@"Last"][@"ROM"];
 	const CGSize size = CGSizeFromString(_settings[@"Last"][@"Screen"] ?: @"");
@@ -419,8 +494,9 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	NSMutableString *prefs = [NSMutableString stringWithFormat:@"rom %@\n", path_of(rom)];
 	BOOL cd = NO;
 	for (NSString *d in _settings[@"Last"][@"Disks"]) {
-		cd |= is_cd(d);
-		[prefs appendFormat:@"%@ %@\n", is_cd(d) ? @"cdrom" : @"disk", path_of(d)];
+		const BOOL is_one = [_settings[@"Last"][@"CDs"] containsObject:d];
+		cd |= is_one;
+		[prefs appendFormat:@"%@ %@\n", is_one ? @"cdrom" : @"disk", path_of(d)];
 	}
 	[prefs appendFormat:@"nocdrom %s\n", cd ? "false" : "true"];
 	[prefs appendFormat:@"extfs %@\n", path_of(@"Shared")];

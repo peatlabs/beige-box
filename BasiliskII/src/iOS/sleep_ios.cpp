@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "cpu_emulation.h"
+#include "cdrom.h"
+#include "disk.h"
 #include "main.h"
 #include "prefs.h"
 #include "ios_core.h"
@@ -27,10 +29,10 @@
 #include "sleep_ios.h"
 
 static const uint32 SLEEP_FILE = FOURCC('B','B','z','z');
-static const uint32 SLEEP_VERSION = 1;		// To be changed with everything in saved_state.h
+static const uint32 SLEEP_VERSION = 2;		// To be changed with everything in saved_state.h
 
 struct disk_stamp {
-	std::string name;
+	std::string name;			// See SleepShortPath()
 	int64 size, seconds, nanoseconds;
 };
 
@@ -53,12 +55,31 @@ uint64 SleepSum(const uint8 *p, size_t size, uint64 s)
 	return s;
 }
 
+// The folder with the disk images. The shared folder is in it, and may have some, too
+static std::string disk_folder(void)
+{
+	const char *shared = PrefsFindString("extfs");
+	const std::string s = shared ? shared : "";
+	return s.substr(0, s.rfind('/') + 1);
+}
+
+std::string SleepShortPath(const std::string &path)
+{
+	const std::string folder = disk_folder();
+	return folder.size() && path.compare(0, folder.size(), folder) == 0 ? path.substr(folder.size()) : path;
+}
+
+std::string SleepFullPath(const std::string &path)
+{
+	return path.empty() || path[0] == '/' ? path : disk_folder() + path;
+}
+
 static bool get_stamp(const std::string &path, disk_stamp &d)
 {
 	struct stat st;
 	if (stat(path.c_str(), &st))
 		return false;
-	d.name = path.substr(path.rfind('/') + 1);
+	d.name = SleepShortPath(path);
 	d.size = st.st_size;
 	d.seconds = st.st_mtimespec.tv_sec;
 	d.nanoseconds = st.st_mtimespec.tv_nsec;
@@ -93,7 +114,7 @@ static bool disks_fit(const std::vector<disk_stamp> &disks, const std::string &f
 {
 	for (const disk_stamp &d : disks) {
 		disk_stamp now;
-		if (!get_stamp(folder + "/" + d.name, now) || now.size != d.size ||
+		if (!get_stamp(d.name[0] == '/' ? d.name : folder + "/" + d.name, now) || now.size != d.size ||
 			now.seconds != d.seconds || now.nanoseconds != d.nanoseconds)
 			return false;
 	}
@@ -159,11 +180,11 @@ bool CoreCanWake(const char *path, const char *disk_folder)
 static std::vector<std::string> disk_paths(void)
 {
 	std::vector<std::string> paths;
-	for (const char *item : {"disk", "cdrom"}) {
-		const char *path;
-		for (int i = 0; (path = PrefsFindString(item, i)) != NULL; i++)
-			paths.push_back(*path == '*' ? path + 1 : path);
-	}
+	// Not those that were ejected: they may change, or go away
+	for (const std::string &path : DiskImagesInUse())
+		paths.push_back(path);
+	for (const cdrom_image &c : CDROMImages())
+		paths.push_back(c.path);
 	return paths;
 }
 
@@ -178,14 +199,7 @@ const char *SleepWakeUp(void)
 	disk_state(s, disks);
 	if (!s.ok)
 		return "It was put to sleep by another version of Beige Box.";
-	const std::vector<std::string> paths = disk_paths();
-	bool fit = paths.size() == disks.size();
-	for (size_t i = 0; i < paths.size() && fit; i++) {
-		disk_stamp now;
-		fit = get_stamp(paths[i], now) && now.name == disks[i].name && now.size == disks[i].size &&
-			now.seconds == disks[i].seconds && now.nanoseconds == disks[i].nanoseconds;
-	}
-	if (!fit)
+	if (!disks_fit(disks, disk_folder()))
 		return "One of its disks has changed since it went to sleep.";
 	OldMacState(s);
 	if (!s.finished())

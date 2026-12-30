@@ -133,6 +133,7 @@ struct cdrom_drive_info {
 	
 	int num;			// Drive number
 	void *fh;			// File handle
+	std::string path;	// The image file behind it
 	int block_size;		// CD-ROM block size
 	int twok_offset;	// Offset of beginning of 2K block to last Prime position
 	loff_t start_byte;	// Start of HFS partition on disk
@@ -323,8 +324,16 @@ void CDROMInit(void)
 	const char *str;
 	while ((str = PrefsFindString("cdrom", index++)) != NULL) {
 		void *fh = Sys_open(str, true, true);
-		if (fh)
+#ifdef BEIGEBOX_SLEEP
+		if (fh == NULL) {		// It was ejected and then deleted while the old Mac slept
+			drives.push_back(cdrom_drive_info());
+			drives.back().init_null = true;
+		}
+#endif
+		if (fh) {
 			drives.push_back(cdrom_drive_info(fh));
+			drives.back().path = str;
+		}
 	}
 
 	if (drives.empty()) {
@@ -482,7 +491,7 @@ uint16 InsertNewDriverUnit(uint32 handle) {
 
 	// Write in our new entry
 	uint16 unitNum = newUnitEntryCount - 1;
-	uint32 unitEntryAddr = unitTableAddr + 4 * unitNum;
+	uint32 unitEntryAddr = newUnitTableAddr + 4 * unitNum;
 	WriteMacInt32(unitEntryAddr, handle);
 	uint16 refNum = ~unitNum;
 
@@ -1288,6 +1297,32 @@ int16 CDROMStatus(uint32 pb, uint32 dce)
  *  Driver interrupt routine (1Hz) - check for volumes to be mounted
  */
 
+vector<cdrom_image> CDROMImages(void)
+{
+	vector<cdrom_image> images;
+	for (size_t i = 0; i < drives.size(); i++)
+		if (drives[i].fh && !drives[i].path.empty() && SysIsDiskInserted(drives[i].fh)) {
+			cdrom_image c;
+			c.drive = drives[i].num;
+			c.path = drives[i].path;
+			images.push_back(c);
+		}
+	return images;
+}
+
+void CDROMEjectImage(int drive)
+{
+	drive_vec::iterator info, end = drives.end();
+	for (info = drives.begin(); info != end; ++info)
+		if (info->num == drive && info->fh && info->status) {
+			remount_map.insert(std::make_pair(info->num, info->fh));
+			info->fh = NULL;
+			info->to_be_mounted = false;
+			info->twok_offset = -1;
+			WriteMacInt8(info->status + dsDiskInPlace, 0);
+		}
+}
+
 void CDROMInterrupt(void)
 {
 	if (!acc_run_called)
@@ -1309,8 +1344,12 @@ void CDROMState(SavedState &s)
 		s.values(info->num, info->block_size, info->twok_offset, info->start_byte, info->to_be_mounted, info->mount_non_hfs);
 		s.values(info->toc, info->lead_out, info->stop_at, info->start_at, info->play_mode, info->play_order, info->repeat);
 		s.values(info->power_mode, info->status, info->driver_reference_number);
-		if (s.loading && !inserted && info->fh)
-			SysEject(info->fh);
+		if (s.loading && inserted && info->fh == NULL)
+			s.ok = false;
+		if (s.loading && !inserted && info->fh) {	// It's back when the old Mac restarts
+			remount_map.insert(std::make_pair(info->num, info->fh));
+			info->fh = NULL;
+		}
 	}
 }
 #endif

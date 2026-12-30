@@ -46,6 +46,7 @@ using std::string;
 #include "sys.h"
 #include "prefs.h"
 #include "disk.h"
+#include "cdrom.h"
 #include "saved_state.h"
 
 #define DEBUG 0
@@ -265,6 +266,12 @@ void DiskInit(void)
 			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh)));
 			drives.back().path = str;
 		}
+#ifdef BEIGEBOX_SLEEP
+		else {						// It was ejected and then deleted while the old Mac slept
+			drives.push_back(disk_drive_info());
+			drives.back().slot = true;
+		}
+#endif
 	}
 
 	// Empty slots for disk images inserted while running
@@ -287,6 +294,14 @@ void DiskExit(void)
 		if (info->fh)
 			info->close_fh();
 	drives.clear();
+
+	// On the iPad, another old Mac may start
+	pthread_mutex_lock(&pending_lock);
+	pending_images.clear();
+	pending_ejects.clear();
+	mounted_disks.clear();
+	pthread_mutex_unlock(&pending_lock);
+	known_images.clear();
 }
 
 
@@ -703,6 +718,19 @@ static void update_mounted_disks(void)
 			known_images[i].read_only = info->read_only;
 		}
 	}
+#ifdef BEIGEBOX_SLEEP
+	const vector<cdrom_image> cds = CDROMImages();
+	for (size_t i = 0; i < cds.size(); i++) {
+		const uint32 vcb = find_volume(cds[i].drive);
+		if (vcb == 0)
+			continue;
+		mounted_disk d;
+		d.name = volume_name(vcb);
+		d.path = cds[i].path;
+		d.can_eject = !is_boot_drive(cds[i].drive);
+		found.push_back(d);
+	}
+#endif
 	pthread_mutex_lock(&pending_lock);
 	mounted_disks.swap(found);
 	pthread_mutex_unlock(&pending_lock);
@@ -953,15 +981,25 @@ void DiskEjectFilter(void)
 	for (size_t i = 0; i < todo.size(); i++) {
 		const char *path = todo[i].path.c_str();
 		drive_vec::iterator info = find_image(path);
-		if (info == drives.end() || info->status == 0) {
+		int num = info != drives.end() && info->status ? info->num : 0;
+		bool cd = false;
+#ifdef BEIGEBOX_SLEEP
+		const vector<cdrom_image> cds = CDROMImages();
+		for (size_t j = 0; num == 0 && j < cds.size(); j++)
+			if (cds[j].path == todo[i].path) {
+				num = cds[j].drive;
+				cd = true;
+			}
+#endif
+		if (num == 0) {
 			if (todo[i].again)
 				DiskInsertImage(path, todo[i].read_only);
 			continue;					// It's gone already
 		}
 		int error = noErr;
-		if (is_boot_drive(info->num))
+		if (is_boot_drive(num))
 			error = DISK_EJECT_STARTUP;
-		const uint32 vcb = error == noErr ? find_volume(info->num) : 0;
+		const uint32 vcb = error == noErr ? find_volume(num) : 0;
 		if (vcb) {
 			M68kRegisters r;
 			memset(&r, 0, sizeof(r));
@@ -984,6 +1022,12 @@ void DiskEjectFilter(void)
 		if (error != noErr) {
 			if (eject_failed_callback && !todo[i].again)
 				eject_failed_callback(path, error);
+			continue;
+		}
+		if (cd) {
+			CDROMEjectImage(num);
+			if (todo[i].again)
+				DiskInsertImage(path, todo[i].read_only);
 			continue;
 		}
 		WriteMacInt8(info->status + dsDiskInPlace, 0);
@@ -1079,32 +1123,48 @@ static void insert_pending_images(void)
 }
 
 
-#ifdef BEIGEBOX_SLEEP
-// The app keeps its files in a folder whose path changes
-static string file_name(const string &path)
+vector<string> DiskImagesInUse(void)
 {
-	return path.substr(path.rfind('/') + 1);
+	vector<string> paths;
+	for (size_t i = 0; i < drives.size(); i++)
+		if (drives[i].fh)
+			paths.push_back(drives[i].path);
+	return paths;
 }
 
+
+#ifdef BEIGEBOX_SLEEP
 void DiskState(SavedState &s)
 {
-	s.part(FOURCC('D','I','S','K'));
+	s.part(FOURCC('D','S','K','2'));
 	s.value(acc_run_called);
 	s.same((int)drives.size());
-	for (drive_vec::iterator info = drives.begin(); s.ok && info != drives.end(); ++info) {
+	vector<bool> in_drive;
+	drive_vec::iterator info;
+	for (info = drives.begin(); s.ok && info != drives.end(); ++info) {
 		bool in_place = info->fh != NULL;
-		string name = file_name(info->path);
+		string path = SleepShortPath(info->path), home = SleepShortPath(info->home);
 		s.value(in_place);
-		s.text(name);
+		s.text(path);
+		s.text(home);
 		s.values(info->num, info->start_byte, info->num_blocks, info->to_be_mounted, info->read_only, info->status);
+		s.values(info->slot, info->home_read_only);
 		if (!s.loading)
 			continue;
-		if (in_place && (info->fh == NULL || name != file_name(info->path)))
-			s.ok = false;
-		else if (!in_place && info->fh) {		// It was ejected
+		path = SleepFullPath(path);
+		if (info->fh && (!in_place || path != info->path)) {	// Something else was in the drive
 			info->close_fh();
 			info->fh = NULL;
 		}
+		info->path = path;
+		info->home = SleepFullPath(home);
+		in_drive.push_back(in_place);
 	}
+	// Images that were inserted while it ran, once no other drive has them
+	for (size_t i = 0; s.loading && s.ok && i < drives.size(); i++)
+		if (in_drive[i] && drives[i].fh == NULL) {
+			drives[i].fh = Sys_open(drives[i].path.c_str(), drives[i].read_only);
+			s.ok = drives[i].fh != NULL;
+		}
 }
 #endif

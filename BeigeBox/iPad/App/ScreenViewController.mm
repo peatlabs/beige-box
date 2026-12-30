@@ -1111,7 +1111,7 @@ const CGFloat HEADER_HEIGHT = 32;
 	_header.backgroundColor = [UIColor colorWithRed:0.89 green:0.86 blue:0.79 alpha:1];
 	__weak ScreenViewController *weak = self;
 	auto item = [](NSString *title, NSString *image, void (^block)(void)) {
-		return [UIAction actionWithTitle:title image:[UIImage systemImageNamed:image] identifier:nil handler:^(UIAction *) { block(); }];
+		return [UIAction actionWithTitle:title image:image ? [UIImage systemImageNamed:image] : nil identifier:nil handler:^(UIAction *) { block(); }];
 	};
 	auto button = [ink](NSString *title, NSString *image, bool bold) {
 		UIButtonConfiguration *c = UIButtonConfiguration.plainButtonConfiguration;
@@ -1142,11 +1142,34 @@ const CGFloat HEADER_HEIGHT = 32;
 		trackpad.state = TouchIsTrackpad() ? UIMenuElementStateOn : UIMenuElementStateOff;
 		done(@[keyboard, trackpad]);
 	}];
+	UIDeferredMenuElement *disks = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^done)(NSArray<UIMenuElement *> *)) {
+		Machine *m = Machine.running;
+		NSMutableArray *insert = [NSMutableArray array], *eject = [NSMutableArray array];
+		for (NSString *d in m.disksToInsert)
+			[insert addObject:item(d, [Machine isCD:d] ? @"opticaldisc" : @"internaldrive", ^{ [m insertDisk:d]; })];
+		for (const CoreDisk &d : CoreDisks()) {
+			if (!d.can_eject)
+				continue;
+			NSString *path = @(d.path.c_str());
+			NSString *name = [[NSString alloc] initWithBytes:d.name.data() length:d.name.size() encoding:NSMacOSRomanStringEncoding];
+			UIAction *a = item([NSString stringWithFormat:@"Eject “%@”", name], @"eject", ^{ CoreEjectDisk(path.fileSystemRepresentation); });
+			a.subtitle = path.lastPathComponent;	// Many disks have the same name
+			[eject addObject:a];
+		}
+		if (insert.count == 0) {
+			UIAction *none = item(eject.count ? @"All Disk Images Are In" : @"No Other Disk Images", nil, ^{});
+			none.attributes = UIMenuElementAttributesDisabled;
+			[insert addObject:none];
+		}
+		done(@[[UIMenu menuWithTitle:@"Insert" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:insert],
+			[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:eject]]);
+	}];
 	UIStackView *left = [[UIStackView alloc] initWithArrangedSubviews:@[
 		menu(@"Beige Box", true, @[
 			item(@"Sleep and Show All Old Macs", @"square.grid.2x2", ^{ [weak putToSleep]; }),
 			item(@"Shut Down…", @"power", ^{ [weak shutDown]; }),
 			off]),
+		menu(@"Disks", false, @[disks]),
 		menu(@"MIDI", false, @[
 			item(@"MIDI Connections…", @"pianokeys", ^{ [weak showMIDI]; }),
 			item(@"Stop All MIDI Notes", @"speaker.slash", ^{ [weak stopNotes]; })]),

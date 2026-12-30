@@ -177,6 +177,10 @@ void AppMacEnded(CoreEnd how, const char *error)
 	main_window = self.window;
 	show_launcher();
 	[self.window makeKeyAndVisible];
+#ifdef BEIGEBOX_SPEED_TEST
+	if (getenv("BEIGEBOX_START_UP"))	// To start it up many times
+		dispatch_async(dispatch_get_main_queue(), ^{ StartMachine(Machine.all.firstObject); });
+#endif
 }
 
 - (void)sceneDidEnterBackground:(UIScene *)scene

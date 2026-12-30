@@ -365,7 +365,7 @@ extern void NameRegistryState(SavedState &s);
 extern void VideoGuestState(SavedState &s);
 extern void SerialDriverState(SavedState &s);
 
-static const uint32 STATE_VERSION = 1;		// To be changed with everything in here and in SheepShaver's parts
+static const uint32 STATE_VERSION = 2;		// To be changed with everything in here and in SheepShaver's parts
 
 static bool wake = false;
 static uint64 rom_sum;						// Of the ROM with this version's patches, and our procedures
