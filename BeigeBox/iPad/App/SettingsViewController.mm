@@ -78,11 +78,8 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
 {
 	if (s == SECTION_ROM)
-#ifdef BEIGEBOX_POWERPC
-		return @"A ROM file of 4 MB from a Power Mac, such as a Power Macintosh 6500.";
-#else
-		return @"A ROM file from a 68K Mac, such as a Quadra 650.";
-#endif
+		return @"The ROM file decides what kind of Mac this is: one from a 68K Mac, such as a Quadra 650, "
+			"or one of 4 MB from a Power Mac, such as a Power Macintosh 6500.";
 	return nil;
 }
 
@@ -145,12 +142,7 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 	} else if (path.section == SECTION_MACHINE && path.row == 0) {
 		c.text = @"Memory";
-#ifdef BEIGEBOX_POWERPC
-		NSArray<NSNumber *> *sizes = @[@64, @128, @256, @512];
-#else
-		NSArray<NSNumber *> *sizes = @[@14, @32, @64, @128];
-#endif
-		for (NSNumber *mb in sizes)
+		for (NSNumber *mb in m.memorySizes)
 			[actions addObject:[self choice:[NSString stringWithFormat:@"%@ MB", mb] chosen:m.memory == mb.intValue do:^{ m.memory = mb.intValue; }]];
 		cell.accessoryView = [self popUp:actions];
 	} else if (path.section == SECTION_MACHINE) {
@@ -201,11 +193,8 @@ enum { SECTION_NAME, SECTION_ROM, SECTION_DISKS, SECTION_MACHINE, SECTION_START,
 		else if (problem)
 			ShowAlert(@"Could not copy the file", problem);
 		else
-#ifdef BEIGEBOX_POWERPC
-			ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file of 4 MB whose name ends in .rom or .bin.");
-#else
-			ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file of 512 KB or 1 MB whose name ends in .rom or .bin.");
-#endif
+			ShowAlert(@"This isn't a ROM Beige Box can use", @"It needs a file whose name ends in .rom or .bin. "
+				"One for a 68K Mac has 512 KB or 1 MB, one for a Power Mac has 4 MB.");
 		[self reload];
 	}];
 }

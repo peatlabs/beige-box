@@ -1,6 +1,6 @@
 # Beige Box for iPad
 
-68K Macs (Basilisk II) on iPadOS 17 or later, with keyboard, trackpad, touch or Apple Pencil,
+68K Macs (Basilisk II) and Power Macs (SheepShaver) on iPadOS 17 or later, with keyboard, trackpad, touch or Apple Pencil,
 sound, a shared folder, and both serial ports as Core MIDI ports.
 
 ## Build
@@ -12,12 +12,11 @@ sound, a shared folder, and both serial ports as Core MIDI ports.
 3. For an iPad, put your signing team into `Signing.xcconfig` next to this file
    (`DEVELOPMENT_TEAM = XXXXXXXXXX`; Git ignores it). Then choose your iPad in Xcode and run.
 
-The project has two apps. Beige Box is the one described here. Beige Box PPC is a test with SheepShaver,
-for Mac OS 8.6 on a Power Mac: the same app with a PowerPC emulator. What's different in it is in
-`PowerPC.xcconfig`. Choose the app at the top of Xcode's window.
-
 Beige Box doesn't come with a ROM or a disk. Copy your own to its folder in the Files app, or
 choose them in an old Mac's settings, which copies them there.
+
+The ROM decides what kind of Mac an old Mac is: a 68K one (512 KB or 1 MB, tested with a Quadra 650's), or a
+Power Mac (4 MB, tested with a Power Macintosh 6500's and Mac OS 8.6). A disk usually only starts up one of them.
 
 ## Disks
 
@@ -112,6 +111,10 @@ Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see 
 
 - `BasiliskII/src/iOS` has the host's side: memory, disk images, screen, sound.
   `ios_core.h` is all the app sees of it. There's no SDL.
+- Basilisk II and SheepShaver (`SheepShaver/src/iOS`) are each in a framework of their own, because most
+  of their functions have the same names. `engine_ios.h` lists what the app calls in them, and
+  `App/Engine.mm` passes those calls on to the one that the old Mac needs. A new function for the app
+  has to go into that list.
 - The old Mac runs in its own thread; UIKit has the main one. The CPU is interpreted,
   because iPadOS doesn't let apps make code while they run.
 - iPadOS only lets an app make MIDI ports if it has the `audio` background mode.
@@ -126,4 +129,4 @@ Paintbrush Options. Programs that only know a mouse, such as MacPaint, just see 
   `main_ios.cpp`.
 - The web proxy is the Mac version's, `BeigeBox/Proxy/Proxy.swift`.
 
-Not there yet: pictures on the clipboard, a CD drive that was tested, printing, Power Macs.
+Not there yet: pictures on the clipboard, a CD drive that was tested, printing.

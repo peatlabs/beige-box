@@ -1,12 +1,8 @@
-// What's different in Beige Box PPC, the app with SheepShaver. The rest is in Config.xcconfig
-PRODUCT_NAME = Beige Box PPC
-PRODUCT_BUNDLE_IDENTIFIER = io.github.peatlabs.beigebox.ppctest
-
+// SheepShaver
+#include "Engine.xcconfig"
 SS_SRC = $(SRCROOT)/../../SheepShaver/src
 HEADER_SEARCH_PATHS = "$(SS_SRC)/iOS" "$(SS_SRC)/include" "$(SS_SRC)/Unix" "$(SS_SRC)/CrossPlatform" "$(SS_SRC)/kpx_cpu/include" "$(SS_SRC)/kpx_cpu/src" "$(SS_SRC)/slirp" "$(BB_SRC)/iOS" "$(BB_SRC)/MacOSX" "$(BB_SRC)/Unix" "$(SRCROOT)/build/generated"
 // Last, as SheepShaver has its own versions of some of these
 OTHER_CFLAGS = -fwrapv -fno-strict-aliasing -idirafter "$(BB_SRC)/include"
-OTHER_LDFLAGS = -lz -lbz2
-// For notes about speed, keys and crashes in the app's folder, add this to Signing.xcconfig:
-//   BEIGEBOX_NOTES = BEIGEBOX_SPEED_TEST=1
+OTHER_LDFLAGS = -lz -lbz2 -Wl,-exported_symbol,_EnginePowerPC
 GCC_PREPROCESSOR_DEFINITIONS = HAVE_CONFIG_H=1 OS_darwin=1 _REENTRANT=1 _THREAD_SAFE=1 BEIGEBOX_POWERPC=1 $(BEIGEBOX_NOTES)

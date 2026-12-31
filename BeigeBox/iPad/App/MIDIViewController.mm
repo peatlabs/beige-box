@@ -10,6 +10,7 @@
  */
 
 #import "App.h"
+#include "ios_core.h"
 #include "midi_coremidi.h"
 
 // Sections: modem port plays to, modem port listens to, printer port plays to, ...
@@ -55,7 +56,7 @@
 {
 	bool changed = false;
 	for (int s = 0; s < 4; s++) {
-		std::vector<MIDIHostPort> now = MIDIBridgeHostPorts(MIDIPortBridge[s / 2], s % 2);
+		std::vector<MIDIHostPort> now = MIDIBridgeHostPorts(CoreMIDIPort(s / 2), s % 2);
 		bool same = now.size() == _ports[s].size();
 		for (size_t i = 0; same && i < now.size(); i++)
 			same = now[i].id == _ports[s][i].id && now[i].name == _ports[s][i].name &&
@@ -80,7 +81,7 @@
 	if (s != 3)
 		return nil;
 	return [NSString stringWithFormat:@"Other music apps on this iPad can also connect to the ports “%s” and “%s”.",
-		MIDIBridgeName(MIDIPortBridge[0]), MIDIBridgeName(MIDIPortBridge[1])];
+		MIDIBridgeName(CoreMIDIPort(0)), MIDIBridgeName(CoreMIDIPort(1))];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)path
@@ -103,7 +104,7 @@
 		const int section = (int)path.section;
 		__weak UISwitch *weak = sw;
 		[sw addAction:[UIAction actionWithHandler:^(UIAction *) {
-			MIDIBridgeConnect(MIDIPortBridge[section / 2], section % 2, p.id, name.UTF8String, weak.on);
+			MIDIBridgeConnect(CoreMIDIPort(section / 2), section % 2, p.id, name.UTF8String, weak.on);
 			[Machine.running saveMIDIConnections];
 			[self look];
 		}] forControlEvents:UIControlEventValueChanged];

@@ -1,4 +1,4 @@
-# The iPad apps' Xcode project. prepare.sh makes it with XcodeGen
+# The iPad app's Xcode project. prepare.sh makes it with XcodeGen
 name: Beige Box
 options:
   bundleIdPrefix: io.github.peatlabs
@@ -19,6 +19,24 @@ targets:
       - path: ../Proxy
         excludes: [main.swift]
       - path: ../Icon/AppIcon.icon
+    dependencies:
+      - target: Engine68K
+      - target: EnginePowerPC
+      - sdk: UIKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: AVFAudio.framework
+      - sdk: GameController.framework
+      - sdk: UniformTypeIdentifiers.framework
+
+  # The two emulators have functions with the same names, so each is in a framework of its own
+  # (see BasiliskII/src/iOS/engine_ios.h)
+  Engine68K:                          # Basilisk II
+    type: framework
+    platform: iOS
+    configFiles:
+      Debug: Engine68K.xcconfig
+      Release: Engine68K.xcconfig
+    sources:
       - path: build/generated
         includes: ["cpuemu?.cpp", "cpustbl.cpp", "cpudefs.cpp", "mach_exc_server.c", "mach_exc_user.c"]
       - path: ../../BasiliskII/src/iOS
@@ -48,26 +66,16 @@ targets:
         includes: ["*.c"]
     dependencies: &frameworks
       - sdk: UIKit.framework
-      - sdk: QuartzCore.framework
-      - sdk: CoreGraphics.framework
       - sdk: CoreMIDI.framework
       - sdk: AudioToolbox.framework
       - sdk: AVFAudio.framework
-      - sdk: GameController.framework
-      - sdk: UniformTypeIdentifiers.framework
-  Beige Box PPC:                      # A test: SheepShaver in the same app
-    type: application
+  EnginePowerPC:                      # SheepShaver
+    type: framework
     platform: iOS
     configFiles:
-      Debug: PowerPC.xcconfig
-      Release: PowerPC.xcconfig
-    settings:
-      INFOPLIST_FILE: Info.plist
+      Debug: EnginePowerPC.xcconfig
+      Release: EnginePowerPC.xcconfig
     sources:
-      - path: App
-      - path: ../Proxy
-        excludes: [main.swift]
-      - path: ../Icon/AppIcon.icon
       - path: build/generated
         includes: ["mach_exc_server.c", "mach_exc_user.c"]
       - path: ../../SheepShaver/src/iOS
@@ -94,7 +102,8 @@ targets:
         includes: [scsi_dummy.cpp, prefs_editor_dummy.cpp]
       - path: ../../BasiliskII/src/iOS
         name: iOS (shared)
-        includes: [clip_ios.mm, audio_ios.cpp, sys_ios.cpp, disk_dmg.cpp, disk_rawcd.cpp, dns_ios.cpp, serial_link_ios.cpp, sleep_ios.cpp]
+        includes: [clip_ios.mm, audio_ios.cpp, sys_ios.cpp, disk_dmg.cpp, disk_rawcd.cpp, dns_ios.cpp, serial_link_ios.cpp, sleep_ios.cpp,
+          engine_ios.cpp]
       - path: ../../BasiliskII/src
         name: src (shared)
         includes: [scroll_wheel.cpp, tablet.cpp]

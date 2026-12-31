@@ -353,11 +353,16 @@ static void *emul_func(void *)
 	return NULL;
 }
 
-void CoreStart(const char *prefs_path, const char *path, bool wake_it)
+void CoreFree(void)
 {
 	if (memory)
 		vm_deallocate(mach_task_self(), memory, memory_size);
 	memory = 0;
+}
+
+void CoreStart(const char *prefs_path, const char *path, bool wake_it)
+{
+	CoreFree();
 	reset_variables();
 	InterruptFlags = 0;
 	threads_cancel = tick_thread_active = xpram_thread_active = false;

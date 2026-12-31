@@ -60,12 +60,6 @@ static BOOL is_dmg(NSString *ext) { return [ext isEqualToString:@"dmg"]; }
 
 static Machine *running;
 
-#ifdef BEIGEBOX_POWERPC
-static const int DEFAULT_MEMORY = 512;		// With 128, Mac OS can't load TCP/IP once MacSurf runs
-#else
-static const int DEFAULT_MEMORY = 32;
-#endif
-
 @implementation Machine {
 	NSURL *_folder;
 	NSMutableDictionary *_settings;
@@ -150,7 +144,7 @@ static void convert_first_machine(NSURL *machines)
 		name = [NSString stringWithFormat:@"Macintosh %d", i];
 	Machine *m = [Machine new];
 	m->_folder = [support_folder(@"Machines") URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-	m->_settings = [@{@"Name": name, @"Created": NSDate.date, @"Memory": @(DEFAULT_MEMORY)} mutableCopy];
+	m->_settings = [@{@"Name": name, @"Created": NSDate.date} mutableCopy];
 	[NSFileManager.defaultManager createDirectoryAtURL:m->_folder withIntermediateDirectories:YES attributes:nil error:nil];
 
 	// Two machines with the same disk would get in each other's way
@@ -212,6 +206,8 @@ static NSArray<NSString *> *files_with(BOOL (^test)(NSString *ext, unsigned long
 	return [found sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
 }
 
+static const unsigned long long POWERPC_ROM_SIZE = 4 * 1024 * 1024;
+
 static BOOL has_disk_name(NSString *ext, unsigned long long size)
 {
 	return is_dmg(ext) || (size >= 400 * 1024 && [extensions(@"dsk img image hda hfv hfs raw iso toast cdr bin") containsObject:ext]);
@@ -225,14 +221,24 @@ static BOOL is_disk(NSString *name)
 
 + (NSArray<NSString *> *)roms
 {
-	return files_with(^BOOL(NSString *ext, unsigned long long size) {
-#ifdef BEIGEBOX_POWERPC
-		const BOOL fits = size == 4 * 1024 * 1024;
-#else
-		const BOOL fits = size == 512 * 1024 || size == 1024 * 1024;
-#endif
-		return fits ? [extensions(@"rom bin") containsObject:ext] || ext.length == 0 : NO;
-	});
+	auto roms = [](BOOL powerpc) {
+		return files_with(^BOOL(NSString *ext, unsigned long long size) {
+			const BOOL fits = powerpc ? size == POWERPC_ROM_SIZE : size == 512 * 1024 || size == 1024 * 1024;
+			return fits ? [extensions(@"rom bin") containsObject:ext] || ext.length == 0 : NO;
+		});
+	};
+	// 68K ones first: old Macs from before there were Power Macs may have none chosen
+	return [roms(NO) arrayByAddingObjectsFromArray:roms(YES)];
+}
+
++ (BOOL)isPowerPCROM:(NSString *)name { return [self sizeOfDisk:name] == POWERPC_ROM_SIZE; }
+
+- (BOOL)powerPC
+{
+	if (self == running || self.asleep)
+		return [_settings[@"Last"][@"PowerPC"] boolValue];
+	NSString *rom = self.rom;
+	return rom != nil && [Machine isPowerPCROM:rom];
 }
 
 - (NSArray<NSString *> *)disks
@@ -293,8 +299,26 @@ static BOOL is_disk(NSString *name)
 	return chosen && [roms containsObject:chosen] ? chosen : roms.firstObject;
 }
 
-- (void)setRom:(NSString *)name { [self set:@"ROM" to:name]; }
-- (int)memory { return [_settings[@"Memory"] intValue] ?: DEFAULT_MEMORY; }
+- (void)setRom:(NSString *)name
+{
+	const BOOL before = self.powerPC;
+	_settings[@"ROM"] = name;
+	if (self.powerPC != before)
+		[_settings removeObjectForKey:@"Memory"];	// Another kind of Mac needs another size
+	[self save];
+}
+
+- (NSArray<NSNumber *> *)memorySizes { return self.powerPC ? @[@64, @128, @256, @512] : @[@14, @32, @64, @128]; }
+
+- (int)memory
+{
+	const int mb = [_settings[@"Memory"] intValue];
+	NSArray<NSNumber *> *sizes = self.memorySizes;
+	if (mb >= sizes.firstObject.intValue && mb <= sizes.lastObject.intValue)
+		return mb;
+	return self.powerPC ? 512 : 32;			// With 128, Mac OS 8.6 can't load TCP/IP once MacSurf runs
+}
+
 - (void)setMemory:(int)mb { [self set:@"Memory" to:@(mb)]; }
 - (CGSize)screenSize { return CGSizeFromString(_settings[@"Screen"] ?: @""); }
 - (void)setScreenSize:(CGSize)size { [self set:@"Screen" to:NSStringFromCGSize(size)]; }
@@ -641,9 +665,10 @@ static NSString *add_file(NSURL *url, BOOL disk, BOOL move, NSString **name)
 		if (size.width == 0)
 			size = CGSizeMake(floor(screen.width), floor(screen.height));
 		[self set:@"Inserted" to:@[]];
+		[self set:@"ROM" to:self.rom];		// Or it could be another kind of Mac once there are more ROMs
 		// Files may come and go while it sleeps
 		NSArray *cds = [self.usedDisks filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *d, NSDictionary *) { return is_cd(d); }]];
-		[self set:@"Last" to:@{@"ROM": self.rom, @"Disks": self.usedDisks, @"CDs": cds, @"Screen": NSStringFromCGSize(size)}];
+		[self set:@"Last" to:@{@"ROM": self.rom, @"PowerPC": @([Machine isPowerPCROM:self.rom]), @"Disks": self.usedDisks, @"CDs": cds, @"Screen": NSStringFromCGSize(size)}];
 	}
 	NSString *rom = _settings[@"Last"][@"ROM"];
 	const CGSize size = CGSizeFromString(_settings[@"Last"][@"Screen"] ?: @"");
@@ -672,6 +697,7 @@ static NSString *add_file(NSURL *url, BOOL disk, BOOL move, NSString **name)
 	[sleep setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
 	running = self;
 	ProxyStart(self.memory);
+	EngineUse(self.powerPC);
 	CoreStart(file.path.fileSystemRepresentation, self.sleepPath.fileSystemRepresentation, wake);
 	return YES;
 }
@@ -694,7 +720,7 @@ static NSString *const MIDI_KEYS[2][2] = {
 	for (int port = 0; port < 2; port++)
 		for (int d = 0; d < 2; d++)
 			for (NSDictionary *c in all[MIDI_KEYS[port][d]])
-				MIDIBridgeConnect(MIDIPortBridge[port], d, [c[@"ID"] intValue], [c[@"Name"] UTF8String], true);
+				MIDIBridgeConnect(CoreMIDIPort(port), d, [c[@"ID"] intValue], [c[@"Name"] UTF8String], true);
 }
 
 - (void)saveMIDIConnections
@@ -703,7 +729,7 @@ static NSString *const MIDI_KEYS[2][2] = {
 	for (int port = 0; port < 2; port++)
 		for (int d = 0; d < 2; d++) {
 			NSMutableArray *list = [NSMutableArray array];
-			for (const MIDIHostPort &p : MIDIBridgeHostPorts(MIDIPortBridge[port], d))
+			for (const MIDIHostPort &p : MIDIBridgeHostPorts(CoreMIDIPort(port), d))
 				if (p.connected)
 					[list addObject:@{@"ID": @(p.id), @"Name": @(p.name.c_str())}];
 			all[MIDI_KEYS[port][d]] = list;

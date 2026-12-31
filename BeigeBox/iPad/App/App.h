@@ -25,7 +25,10 @@
 
 @property NSString *name;
 @property (readonly) NSArray<NSString *> *disks;	// All there are. The one it starts up from is first
-@property NSString *rom;							// nil if there's none
+@property NSString *rom;							// nil if there's none. It decides which kind of Mac this is
+@property (readonly) BOOL powerPC;					// A Power Mac, and not a 68K one
++ (BOOL)isPowerPCROM:(NSString *)name;
+@property (readonly) NSArray<NSNumber *> *memorySizes;
 @property int memory;								// MB
 @property CGSize screenSize;						// Zero = fill the iPad
 @property (readonly) NSString *startupDisk;			// nil if it has none
@@ -73,6 +76,7 @@
 @end
 
 extern void StartMachine(Machine *machine);
+extern void EngineUse(BOOL powerpc);		// Before CoreStart()
 extern "C" void ProxyCheck(void);			// Start it again if it has ended
 extern "C" void ProxyStart(int memory);	// The web proxy for the old Mac's browsers, in ../Proxy. MB of the old Mac
 

@@ -527,12 +527,17 @@ static void *emul_func(void *)
 	return NULL;
 }
 
-void CoreStart(const char *prefs_path, const char *path, bool wake_it)
+void CoreFree(void)
 {
-	exit_emul_ppc();				// The last old Mac's: it was still in use in QuitEmulator()
+	exit_emul_ppc();				// It was still in use in QuitEmulator()
 	if (memory)
 		vm_deallocate(mach_task_self(), memory, MEMORY_SIZE + vm_page_size);
 	memory = 0;
+}
+
+void CoreStart(const char *prefs_path, const char *path, bool wake_it)
+{
+	CoreFree();
 	reset_variables();
 	InterruptFlags = 0;
 	threads_cancel = tick_thread_active = nvram_thread_active = false;

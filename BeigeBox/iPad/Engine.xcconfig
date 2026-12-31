@@ -1,0 +1,12 @@
+// For both emulators. Config.xcconfig has the rest
+#include "Config.xcconfig"
+PRODUCT_NAME = $(TARGET_NAME)
+PRODUCT_BUNDLE_IDENTIFIER = io.github.peatlabs.beigebox.ipad.$(TARGET_NAME)
+INFOPLIST_FILE =
+GENERATE_INFOPLIST_FILE = YES
+ASSETCATALOG_COMPILER_APPICON_NAME =
+SKIP_INSTALL = YES
+DEFINES_MODULE = NO
+// Only one function can be seen from outside (see engine_ios.h). The rest has the same names in both
+GCC_SYMBOLS_PRIVATE_EXTERN = YES
+GCC_INLINES_ARE_PRIVATE_EXTERN = YES

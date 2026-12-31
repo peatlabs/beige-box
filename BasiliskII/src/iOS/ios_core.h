@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+struct MIDIBridge;
+
 /*
  *  For the app
  */
@@ -24,6 +26,7 @@
 // the file 'sleep_path', which doesn't fit any more once a disk has changed, and is deleted when
 // the old Mac shuts down. Main thread
 extern void CoreStart(const char *prefs_path, const char *sleep_path, bool wake);
+extern void CoreFree(void);					// Give back the memory of an old Mac that has ended
 extern bool CoreCanWake(const char *sleep_path, const char *disk_folder);
 extern std::vector<std::string> CoreSleepingDisks(const char *sleep_path);	// That have to stay the same for it, in the folder
 extern void CoreSavePRAM(void);
@@ -70,6 +73,7 @@ extern void CoreEjectDisk(const char *path);
 extern void CoreClipboard(void);			// The app is in front again: is there something new to paste?
 
 extern void CoreSoundResume(void);			// After a phone call, for example
+extern MIDIBridge *CoreMIDIPort(int port);	// 0 = modem, 1 = printer. NULL if there's none
 
 /*
  *  For the old Mac; the app has these. Any thread

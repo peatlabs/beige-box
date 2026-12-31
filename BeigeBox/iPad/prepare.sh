@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepare what the iPad apps' Xcode project needs, then make the project itself. Run it once,
+# Prepare what the iPad app's Xcode project needs, then make the project itself. Run it once,
 # and again after a change to project.yml or to the emulators' tables.
 # Usage: BeigeBox/iPad/prepare.sh <folder with the source archives of GMP and MPFR>
 # The archives, which this script checks but doesn't download:

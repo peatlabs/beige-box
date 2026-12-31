@@ -193,7 +193,8 @@
 		withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:64 weight:UIImageSymbolWeightLight]];
 	cell.picture.contentMode = picture ? UIViewContentModeScaleAspectFill : UIViewContentModeCenter;
 	cell.name.text = m.name;
-	cell.state.text = asleep ? @"Asleep" : m.rom ? @"Off" : @"Needs a ROM file";
+	NSString *kind = m.powerPC ? @"Power Mac" : @"68K Mac";
+	cell.state.text = asleep ? [kind stringByAppendingString:@", asleep"] : m.rom ? [kind stringByAppendingString:@", off"] : @"Needs a ROM file";
 	cell.more.menu = [self menuFor:m asleep:asleep];
 	cell.more.accessibilityLabel = [NSString stringWithFormat:@"More for %@", m.name];
 	cell.isAccessibilityElement = NO;
