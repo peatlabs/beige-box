@@ -1134,8 +1134,11 @@ void BeigeBoxMenusTick(bool coherence)
 		return MIDISeen();
 	if (item.action == @selector(toggleHostMenus:))
 		item.state = host_menus_wanted() ? NSControlStateValueOn : NSControlStateValueOff;
-	if (item.action == @selector(toggleMenusStayOpen:))
-		item.state = menus_stay_open() ? NSControlStateValueOn : NSControlStateValueOff;
+	if (item.action == @selector(toggleMenusStayOpen:)) {
+		const bool needed = StickyMenusNeeded();	// Mac OS 8 on a Power Mac always does it
+		item.state = !needed || menus_stay_open() ? NSControlStateValueOn : NSControlStateValueOff;
+		return needed;
+	}
 	if (item.action == @selector(chooseLook:))
 		item.state = item.tag == window_look() ? NSControlStateValueOn : NSControlStateValueOff;
 	if (item.action == @selector(toggleDriveIcons:))
@@ -1706,10 +1709,12 @@ void BeigeBoxInstallMenu(const char *prefs_path)
 
 			NSMenu *view = [[NSMenu alloc] initWithTitle:@"View"];
 			add_item(view, @"Coherence", @selector(toggleCoherence:), @"");
-#ifndef SHEEPSHAVER		// These change the old Mac's 68K code
+#ifndef SHEEPSHAVER		// This changes the old Mac's 68K code
 			add_item(view, @"Drive Icons on the Desktop in Coherence", @selector(toggleDriveIcons:), @"");
+#endif
 			add_item(view, @"Old Menus in the Mac Menu Bar in Coherence", @selector(toggleHostMenus:), @"");
 			[view addItem:[NSMenuItem separatorItem]];
+#ifndef SHEEPSHAVER
 			NSMenu *look = [[NSMenu alloc] initWithTitle:@"OS X Windows"];
 			add_item(look, @"Off", @selector(chooseLook:), @"").tag = LOOK_OFF;
 			add_item(look, @"Only in Coherence", @selector(chooseLook:), @"").tag = LOOK_COHERENCE;
@@ -1717,10 +1722,10 @@ void BeigeBoxInstallMenu(const char *prefs_path)
 			NSMenuItem *look_item = [[NSMenuItem alloc] initWithTitle:@"OS X Windows" action:nil keyEquivalent:@""];
 			look_item.submenu = look;
 			[view addItem:look_item];
-			add_item(view, @"Menus Stay Open After a Click", @selector(toggleMenusStayOpen:), @"");
 #else
 			add_item(view, @"Add OS X Windows to the Old Mac", @selector(addTheme:), @"");
 #endif
+			add_item(view, @"Menus Stay Open After a Click", @selector(toggleMenusStayOpen:), @"");
 			top = [[NSMenuItem alloc] initWithTitle:@"View" action:nil keyEquivalent:@""];
 			top.submenu = view;
 			[main_menu insertItem:top atIndex:MIN((NSInteger)2, [main_menu numberOfItems])];

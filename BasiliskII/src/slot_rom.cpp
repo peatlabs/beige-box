@@ -53,6 +53,7 @@ uint32 SlotROMResizeProc = 0, SlotROMNewDeskProc = 0, SlotROMCopyDeskProc = 0, S
 uint32 SlotROMLookProcs[LOOK_KINDS];
 uint32 SlotROMStickyProcs[STICKY_KINDS];
 uint32 SlotROMMenuChosenProc = 0, SlotROMSystemMenuProc = 0, SlotROMFrontProc = 0, SlotROMWindowVariantProc = 0;
+uint32 SlotROMGetBalloonsProc = 0, SlotROMToggleBalloonsProc = 0;
 uint32 SlotROMSystemIconSuiteProc = 0;
 uint32 SlotROMMenuBarProc = 0;
 uint32 SlotROMTrackControl = 0, SlotROMGetMouse = 0, SlotROMTestControlProc = 0, SlotROMOpenDriveProc = 0, SlotROMFinderProc = 0;
@@ -676,6 +677,29 @@ bool InstallSlotROM(void)
 	Word(0x301f);						// move.w (sp)+,d0
 	Word(0x4e75);						// rts
 
+	// Returns d0 = HMGetBalloons() in the high byte
+	uint32 getBalloonsProc = p;
+	Word(0x558f);						// subq.l #2,sp
+	Word(0x303c); Word(0x0003);			// move.w #3,d0         HMGetBalloons
+	Word(0xa830);						// _Pack14
+	Word(0x301f);						// move.w (sp)+,d0
+	Word(0x4e75);						// rts
+
+	// Like menuChosenProc, but show or hide the help balloons and return 0 to the program
+	uint32 toggleBalloonsProc = p;
+	Word(0x6100); Word(getBalloonsProc - p);	// bsr.w getBalloonsProc
+	Word(0x0240); Word(0x0100);			// andi.w #$100,d0
+	Word(0x0a40); Word(0x0100);			// eori.w #$100,d0
+	Word(0x558f);						// subq.l #2,sp         OSErr result
+	Word(0x3f00);						// move.w d0,-(sp)
+	Word(0x303c); Word(0x0104);			// move.w #$104,d0      HMSetBalloons
+	Word(0xa830);						// _Pack14
+	Word(0x548f);						// addq.l #2,sp
+	Word(0x205f);						// movea.l (sp)+,a0
+	Word(0x588f);						// addq.l #4,sp         startPt
+	Word(0x4297);						// clr.l (sp)
+	Word(0x4ed0);						// jmp (a0)
+
 	// Beige Box: bring the Finder to the front. a2 = cleared block with 0: process
 	// serial number, 8: ProcessInfoRec; returns d3 = OSErr
 	uint32 finderProc = p;
@@ -916,6 +940,8 @@ bool InstallSlotROM(void)
 	SlotROMSystemMenuProc = ROMBaseMac + ROMSize - slot_rom_size + systemMenuProc;
 	SlotROMFrontProc = ROMBaseMac + ROMSize - slot_rom_size + frontProc;
 	SlotROMWindowVariantProc = ROMBaseMac + ROMSize - slot_rom_size + windowVariantProc;
+	SlotROMGetBalloonsProc = ROMBaseMac + ROMSize - slot_rom_size + getBalloonsProc;
+	SlotROMToggleBalloonsProc = ROMBaseMac + ROMSize - slot_rom_size + toggleBalloonsProc;
 	SlotROMTrackControl = ROMBaseMac + ROMSize - slot_rom_size + trackControl;
 	SlotROMGetMouse = ROMBaseMac + ROMSize - slot_rom_size + getMouse;
 	SlotROMOpenDriveProc = ROMBaseMac + ROMSize - slot_rom_size + openDriveProc;

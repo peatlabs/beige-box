@@ -55,6 +55,8 @@ extern void HostMenusTick(void);					// 60 times a second
 extern void HostMenusReset(void);					// The old Mac restarted
 
 extern void HostMenusGNEFilter(const M68kRegisters *r);	// From our GetNextEvent filter
-extern bool HostMenusSelect(M68kRegisters *r);		// From our MenuSelect(); true = d0 is its result
+extern bool HostMenusSelect(M68kRegisters *r);		// From our MenuSelect(); true = go on to a0 with d0
+extern bool HostMenusWanted(void);
+extern bool HostMenusClicked(void);					// The program is handling our click
 
 #endif

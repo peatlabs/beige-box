@@ -25,6 +25,9 @@
  *  one of them is called for a quick click, the old Mac doesn't hear that the button
  *  came up until the next click ends. Pressing, dragging and letting go works as
  *  it always did.
+ *
+ *  Power Macs (SheepShaver) use this for systems before Mac OS 8, and for the host's
+ *  menus (see host_menus.cpp) in all of them.
  */
 
 #include "sysdeps.h"
@@ -83,6 +86,50 @@ void StickyMenusReset(void)
 }
 
 
+#ifdef SHEEPSHAVER
+/*
+ *  Go in front of MenuSelect() and PopUpMenuSelect() from when a program gets a click
+ *  until it asks for its next event, as scroll_wheel.cpp does with TrackControl()
+ */
+
+static const uint32 SysVersion = 0x15a;
+static const uint32 trap_places[STICKY_KINDS] = {0xe00 + 0x13d * 4, 0xe00 + 0x00b * 4};	// In the trap table
+
+static void set_traps(bool ours)
+{
+	if (ours == installed)
+		return;
+	installed = ours;
+	for (int kind = 0; kind < STICKY_KINDS; kind++) {
+		const uint32 now = ReadMacInt32(trap_places[kind]);
+		if (ours) {
+			originals[kind] = now;
+			WriteMacInt32(trap_places[kind], SlotROMStickyProcs[kind]);
+		} else if (now == SlotROMStickyProcs[kind])
+			WriteMacInt32(trap_places[kind], originals[kind]);
+	}
+}
+
+// Mac OS 8 and later have such menus themselves
+bool StickyMenusNeeded(void)
+{
+	const uint16 version = ReadMacInt16(SysVersion);
+	return version >= 0x0700 && version < 0x0800;
+}
+
+void StickyMenusSet(bool on)
+{
+	enabled = on && StickyMenusNeeded();
+}
+
+void StickyMenusGNEFilter(const M68kRegisters *r)
+{
+	set_traps(false);
+	if (HostMenusClicked() || (enabled && ReadMacInt16(r->a[1]) == 1))	// mouseDown
+		set_traps(true);
+}
+#else
+
 /*
  *  Go in front of MenuSelect() and PopUpMenuSelect() when the first extension loads:
  *  the system has put in its own versions by then, and programs don't have their own
@@ -111,14 +158,18 @@ void StickyMenusSet(bool on)
 	enabled = on;
 }
 
+bool StickyMenusNeeded(void)
+{
+	return true;
+}
+#endif
+
 // d0 = which routine; its original's address goes back in a0
 void StickyMenusOpening(M68kRegisters *r)
 {
 	const int kind = r->d[0] & 1;
-	if (kind == STICKY_MENU_BAR && HostMenusSelect(r)) {
-		r->a[0] = SlotROMMenuChosenProc;	// Chosen in the host's menu bar
-		return;
-	}
+	if (kind == STICKY_MENU_BAR && HostMenusSelect(r))
+		return;							// Chosen in the host's menu bar
 	r->a[0] = originals[kind];
 	B2_lock_mutex(lock);
 	bool hold = false;

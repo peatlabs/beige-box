@@ -29,6 +29,8 @@ enum { STICKY_MENU_BAR, STICKY_POPUP, STICKY_KINDS };
 extern void StickyMenusReset(void);					// The old Mac restarted
 extern void StickyMenusResource(uint32 type);		// The old Mac loads a resource
 extern void StickyMenusSet(bool on);
+extern bool StickyMenusNeeded(void);				// false = the old Mac's menus stay open by themselves
+extern void StickyMenusGNEFilter(const M68kRegisters *r);	// From our GetNextEvent filter (Power Macs only)
 extern void StickyMenusOpening(M68kRegisters *r);	// From our MenuSelect() and PopUpMenuSelect()
 extern void StickyMenusTick(void);					// 60 times a second
 

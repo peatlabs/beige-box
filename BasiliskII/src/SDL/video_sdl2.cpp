@@ -1002,6 +1002,26 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
     return guest_surface;
 }
 
+#ifdef BEIGEBOX_RESIZE
+// The redraw thread compares the frame buffer with a copy to find what changed. It may
+// not see something that was only there for a moment, like the old Mac's pointer passing
+// by. If we show just that moment, the copy has to have it too, or it stays on the screen.
+static void note_what_is_shown(const SDL_Rect &r)
+{
+#ifdef ENABLE_VOSF
+	if (use_vosf)
+		return;
+#endif
+	if (the_buffer_copy == NULL || guest_surface->pixels != the_buffer || guest_surface->format->BitsPerPixel < 8)
+		return;
+	const size_t pitch = guest_surface->pitch, bytes = guest_surface->format->BytesPerPixel;
+	if (r.x < 0 || r.y < 0 || r.x + r.w > guest_surface->w || r.y + r.h > guest_surface->h || pitch * guest_surface->h > the_buffer_size)
+		return;
+	for (size_t y = r.y; y < (size_t)(r.y + r.h); y++)
+		memcpy(the_buffer_copy + y * pitch + r.x * bytes, the_buffer + y * pitch + r.x * bytes, r.w * bytes);
+}
+#endif
+
 static int present_sdl_video()
 {
 	if (SDL_RectEmpty(&sdl_update_video_rect)) return 0;
@@ -1030,6 +1050,9 @@ static int present_sdl_video()
 	// modifying it!
 	LOCK_PALETTE;
 	SDL_LockMutex(sdl_update_video_mutex);
+#ifdef BEIGEBOX_RESIZE
+	note_what_is_shown(sdl_update_video_rect);
+#endif
     // Convert from the guest OS' pixel format, to the host OS' texture, if necessary.
     if (host_surface != guest_surface &&
 		host_surface != NULL &&
@@ -2280,6 +2303,45 @@ static void coherence_render(SDL_Rect &r)
 	}
 }
 
+// Is there something of the old Mac's at this place? Its pointer doesn't count. The mask
+// tries to leave that out, but Mac OS 8.6 never says where it drew it (CrsrRect stays 0).
+// So look at the size: things that aren't larger, with nothing near them, are the pointer.
+static bool coherence_something_at(int x, int y)
+{
+	const int w = drv->mode.x, h = drv->mode.y;
+	if (x < 0 || y < 0 || x >= w || y >= h || !coherence_mask[(size_t)y * w + x])
+		return false;
+	const int SIZE = 16, NEAR = 4;			// An icon's name is near it
+	const int REACH = SIZE + NEAR, BOX = 2 * REACH + 1;
+	bool seen[BOX * BOX] = {false};
+	int todo[BOX * BOX], count = 0;
+	int left = x, right = x, top = y, bottom = y;
+	todo[count++] = REACH * BOX + REACH;
+	seen[todo[0]] = true;
+	while (count) {
+		const int at = todo[--count], ax = x - REACH + at % BOX, ay = y - REACH + at / BOX;
+		left = std::min(left, ax);
+		right = std::max(right, ax);
+		top = std::min(top, ay);
+		bottom = std::max(bottom, ay);
+		if (right - left >= SIZE || bottom - top >= SIZE)
+			return true;
+		for (int j = std::max(ay - NEAR, 0); j <= std::min(ay + NEAR, h - 1); j++)
+			for (int i = std::max(ax - NEAR, 0); i <= std::min(ax + NEAR, w - 1); i++) {
+				if (!coherence_mask[(size_t)j * w + i])
+					continue;
+				if (abs(i - x) > REACH || abs(j - y) > REACH)
+					return true;
+				const int next = (j - y + REACH) * BOX + i - x + REACH;
+				if (!seen[next]) {
+					seen[next] = true;
+					todo[count++] = next;
+				}
+			}
+	}
+	return false;
+}
+
 static void coherence_set_state(int state)
 {
 	coherence_state = state;
@@ -2589,8 +2651,7 @@ static void coherence_tick(void)
 			SDL_GetWindowPosition(sdl_window, &wx, &wy);
 			x -= wx;
 			y -= wy;
-			const bool through = x < 0 || y < 0 || x >= (int)drv->mode.x || y >= (int)drv->mode.y ||
-				!coherence_mask[(size_t)y * drv->mode.x + x];
+			const bool through = !coherence_something_at(x, y);
 			if (through != coherence.through)
 				coherence_click_through(through);
 			if (!through) {
@@ -3298,7 +3359,9 @@ static void handle_events(void)
 				} else {
 					pointer.x = event.motion.x;
 					pointer.y = event.motion.y;
-					if ((window_active() || event.motion.state) && !StickyMenusMouseMoved(event.motion.x, event.motion.y))
+					// Not over Coherence's empty places: there it waits in the corner
+					const bool elsewhere = coherence_state == COHERENCE_ON && coherence.through && !event.motion.state;
+					if ((window_active() || event.motion.state) && !elsewhere && !StickyMenusMouseMoved(event.motion.x, event.motion.y))
 						pointer_move(event.motion.x, event.motion.y);
 				}
 #else

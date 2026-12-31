@@ -244,14 +244,14 @@ Mac OS 9.1 and later, and Mac OS X, don't either.
 
 - Keep a 68K Mac for old music programs. Programs that use the serial chip directly, like
   Deluxe Music, need a 68K Mac: a Power Mac's ports only work through the Serial Driver.
-- **Coherence** works, without drive icons on the Mac's desktop and old menus in the Mac's
-  menu bar. A desktop *picture* on Mac OS 8.5 and later stays in view: remove it first, in the
+- **Coherence** works, with old menus in the Mac's menu bar if you like, but without drive
+  icons on the Mac's desktop. A desktop *picture* on Mac OS 8.5 and later stays in view: remove it first, in the
   **Appearance** control panel under **Desktop** (patterns are fine). Resizing the window
   resizes the old Mac's screen, too.
 - **OS X windows** work in Mac OS 8.5 and later, with a theme (see "A modern look").
-- These only work on a 68K Mac: menus that stay open (Mac OS 8 and later do that
-  themselves), Mac apps for old programs, keeping older programs below 16 MB, and
-  opening a disk image by double-clicking it inside the old Mac.
+- **Menus that stay open** work in Mac OS 7.6. Mac OS 8 and later do that themselves.
+- These only work on a 68K Mac: Mac apps for old programs, keeping older programs below
+  16 MB, and opening a disk image by double-clicking it inside the old Mac.
 - The shared folder, mounting disk images while it runs, the disk browser and
   snapshots are the same as on a 68K Mac.
 - There's no JIT, so PowerPC programs run in the interpreter.
@@ -551,7 +551,9 @@ normal window, at the size and place it had.
   sit on top of yours if they share a corner.
 
 An experiment, off to begin with: **View > Old Menus in the Mac Menu Bar in Coherence**
-puts the menus of the old Mac's front program in your Mac's own menu bar.
+puts the menus of the old Mac's front program in your Mac's own menu bar. Beige Box's own
+menus move into the Beige Box menu meanwhile. Folders in the Apple menu open as windows
+there, not as submenus.
 
 How it works: the desktop is painted in one color (RGB 7F 80 81) that is shown as
 see-through. The old drive icons are found in the picture by their outline, which

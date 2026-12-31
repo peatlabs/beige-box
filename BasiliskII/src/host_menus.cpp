@@ -26,6 +26,9 @@
  *  MenuSelect(). So we send the program a click in the menu bar, and when it calls
  *  MenuSelect(), which is ours (see sticky_menus.cpp), its menus are up to date.
  *  We answer that nothing was chosen, or with the item chosen in the host's menu.
+ *
+ *  Power Macs (SheepShaver) do the same. There our GetNextEvent filter posts the click,
+ *  and MenuSelect() is only ours while the program handles it.
  */
 
 #include "sysdeps.h"
@@ -43,12 +46,17 @@ using std::string;
 using std::vector;
 
 // Low memory globals
+static const uint32 SysVersion = 0x15a;
 static const uint32 CurApName = 0x910;
 static const uint32 WindowList = 0x9d6;
 static const uint32 MenuList = 0xa1c;
 
 static const int CLICK_V = 3, CLICK_H = 4;		// Our clicks are at this point of the menu bar
-static const int CLICK_TIMEOUT = 90;			// Ticks
+#ifdef SHEEPSHAVER
+static const int CLICK_TIMEOUT = 300;			// Ticks. Mac OS 8 would open a menu if we gave up too soon
+#else
+static const int CLICK_TIMEOUT = 90;
+#endif
 static const int LOOK_INTERVAL = 15;
 
 enum { NOTHING, REFRESH, CHOOSE };
@@ -57,6 +65,7 @@ static bool wanted = false;
 static int pending = NOTHING;		// Asked for, but not clicked yet
 static int clicked = NOTHING;		// Waiting for the program to call MenuSelect()
 static int clicked_ticks = 0, ticks = 0, looked_at = 0;
+static bool delivered = false;		// The program has our click
 static int chosen_id = 0, chosen_item = 0;
 static bool modal = false;			// A dialog is in front that wants no clicks elsewhere
 static uint32 block = 0;			// 16 bytes for two process serial numbers
@@ -66,10 +75,19 @@ static string last_seen;
 static int changes = 0;
 
 
+static bool in_ram(uint32 p)
+{
+#ifdef SHEEPSHAVER
+	return p - RAMBase < RAMSize;		// Doesn't start at 0
+#else
+	return p < RAMSize;
+#endif
+}
+
 static uint32 read_pointer(uint32 addr)
 {
 	const uint32 p = ReadMacInt32(addr);
-	return (p & 1) || p >= RAMSize ? 0 : p;
+	return (p & 1) || !in_ram(p) ? 0 : p;
 }
 
 static string read_string(uint32 p)
@@ -89,7 +107,7 @@ static string read_string(uint32 p)
 
 static bool read_menu(uint32 handle, host_menu &m)
 {
-	const uint32 p = handle && !(handle & 1) && handle < RAMSize ? read_pointer(handle) : 0;
+	const uint32 p = handle && !(handle & 1) && in_ram(handle) ? read_pointer(handle) : 0;
 	if (p == 0)
 		return false;
 	m.id = (int16)ReadMacInt16(p);
@@ -97,7 +115,11 @@ static bool read_menu(uint32 handle, host_menu &m)
 	m.enabled = flags & 1;
 	// The system's own menu routine starts with a call to our slot ROM (see modern_look.cpp)
 	const uint32 proc_handle = read_pointer(p + 6), proc = proc_handle ? read_pointer(proc_handle) : 0;
+#ifdef SHEEPSHAVER
+	m.custom = proc != 0;		// Only matters for menus without any text
+#else
 	m.custom = !(proc && ReadMacInt16(proc) == 0x4eb9 && ReadMacInt32(proc + 2) == SlotROMLookProcs[LOOK_MENU]);
+#endif
 	m.title = read_string(p + 14);
 	m.items.clear();
 	uint32 q = p + 15 + ReadMacInt8(p + 14);
@@ -137,7 +159,17 @@ static void describe(string &s, const vector<host_menu> &list)
 	}
 }
 
-static void read_menus(void)
+// The system's item for help balloons: it changes the text itself when the menu opens,
+// and _SystemMenu doesn't know about it
+static const int HELP_MENU = -16490, BALLOONS_ITEM = 3;
+
+static bool has_balloons_item(const host_menu &m)
+{
+	return m.id == HELP_MENU && m.items.size() >= BALLOONS_ITEM && !m.items[BALLOONS_ITEM - 1].separator &&
+		m.items[BALLOONS_ITEM - 2].separator && (m.items.size() == BALLOONS_ITEM || m.items[BALLOONS_ITEM].separator);
+}
+
+static void read_menus(const M68kRegisters *caller)
 {
 	const uint32 handle = read_pointer(MenuList), list = handle ? read_pointer(handle) : 0;
 	if (list == 0)
@@ -149,8 +181,13 @@ static void read_menus(void)
 		if (read_menu(ReadMacInt32(list + at), m)) {
 			if (m.id == -16489 || (m.title.size() == 5 && m.title[0] == 1 && at == last))
 				m.title = read_string(CurApName);	// The list of programs has an icon for a title
-			else if (m.id == -16490)
+			else if (m.id == HELP_MENU)
 				m.title = "Help";
+			if (has_balloons_item(m) && m.items[BALLOONS_ITEM - 1].text == "Show/Hide Balloons") {
+				M68kRegisters q = *caller;
+				Execute68k(SlotROMGetBalloonsProc, &q);
+				m.items[BALLOONS_ITEM - 1].text = q.d[0] & 0x100 ? "Hide Balloons" : "Show Balloons";
+			}
 			bar.push_back(m);
 		}
 	if (last % 6 == 0) {
@@ -213,6 +250,7 @@ void HostMenusReset(void)
 {
 	HostMenusSet(false);
 	clicked = NOTHING;
+	delivered = false;
 	block = 0;
 	modal = false;
 }
@@ -232,11 +270,8 @@ void HostMenusChoose(int id, int item)
 	pending = CHOOSE;
 }
 
-void HostMenusTick(void)
+static void click_menu_bar(void)
 {
-	ticks++;
-	if (clicked != NOTHING && ticks - clicked_ticks > CLICK_TIMEOUT)
-		clicked = NOTHING;
 	if (pending == NOTHING || clicked != NOTHING)
 		return;
 	M68kRegisters r;
@@ -246,10 +281,24 @@ void HostMenusTick(void)
 	if ((int16)r.d[0] == 0 && r.a[0]) {
 		WriteMacInt16(r.a[0] + 16, CLICK_V);
 		WriteMacInt16(r.a[0] + 18, CLICK_H);
+#ifdef SHEEPSHAVER
+		WriteMacInt16(r.a[0] + 20, 0);	// No modifier keys
+#endif
 		clicked = pending;
 		clicked_ticks = ticks;
+		delivered = false;
 	}
 	pending = NOTHING;
+}
+
+void HostMenusTick(void)
+{
+	ticks++;
+	if (clicked != NOTHING && ticks - clicked_ticks > CLICK_TIMEOUT)
+		clicked = NOTHING;
+#ifndef SHEEPSHAVER
+	click_menu_bar();
+#endif
 }
 
 
@@ -286,18 +335,38 @@ static bool modal_in_front(const M68kRegisters *caller)
 	q.a[2] = w;
 	Execute68k(SlotROMWindowVariantProc, &q);
 	const int variant = q.d[0] & 15;
-	return variant == 1 || variant == 5;
+	if (variant == 1 || variant == 5)
+		return true;
+	// Mac OS 8 has more kinds: 2 and 3, and 4 for alerts. In others that's a plain
+	// title bar, mostly with a close box
+	return ReadMacInt16(SysVersion) >= 0x0800 && (variant == 2 || variant == 3 || (variant == 4 && !ReadMacInt8(w + 112)));
+}
+
+bool HostMenusWanted(void)
+{
+	return wanted;
+}
+
+bool HostMenusClicked(void)
+{
+	return clicked != NOTHING && delivered;
 }
 
 void HostMenusGNEFilter(const M68kRegisters *r)
 {
+#ifdef SHEEPSHAVER
+	const uint32 event = r->a[1];
+	if (clicked != NOTHING && ReadMacInt16(event) == 1 && ReadMacInt32(event + 10) == (uint32)(CLICK_V << 16 | CLICK_H))	// mouseDown
+		delivered = true;
+	click_menu_bar();
+#endif
 	if (!wanted || ticks - looked_at < LOOK_INTERVAL)
 		return;
 	if (!in_front(r))
 		return;
 	looked_at = ticks;
 	modal = modal_in_front(r);
-	read_menus();
+	read_menus(r);
 }
 
 bool HostMenusSelect(M68kRegisters *r)
@@ -308,17 +377,26 @@ bool HostMenusSelect(M68kRegisters *r)
 	const int what = clicked;
 	clicked = NOTHING;
 	r->d[0] = 0;
+	r->a[0] = SlotROMMenuChosenProc;	// Returns d0 to the program
 	if (what == CHOOSE) {
 		const uint32 result = (uint32)(chosen_id & 0xffff) << 16 | (chosen_item & 0xffff);
+		const host_menu *m = HostMenuWithID(chosen_id);
 		if (chosen_id >= 0)
 			r->d[0] = result;
+		else if (m && chosen_item == BALLOONS_ITEM && has_balloons_item(*m))
+			r->a[0] = SlotROMToggleBalloonsProc;
 		else {
 			// One of the system's menus; programs aren't told
+#ifdef SHEEPSHAVER
+			r->d[0] = result;
+			r->a[0] = SlotROMSystemMenuProc;	// This one returns 0 by itself
+#else
 			M68kRegisters q = *r;
 			q.d[0] = result;
 			Execute68k(SlotROMSystemMenuProc, &q);
+#endif
 		}
 	} else
-		read_menus();
+		read_menus(r);
 	return true;
 }

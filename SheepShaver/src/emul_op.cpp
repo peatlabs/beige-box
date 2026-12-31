@@ -48,6 +48,7 @@
 #include "thunks.h"
 #ifdef HAVE_FRAMEWORK_COREMIDI
 #include "scroll_wheel.h"
+#include "sticky_menus.h"
 #endif
 
 #define DEBUG 0
@@ -520,6 +521,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 
 		case OP_BEIGEBOX_MOUSE:		// Beige Box: GetMouse() (scrolling)
 			ScrollGetMouse(r);
+			break;
+
+		case OP_BEIGEBOX_MENU:		// Beige Box: a menu opens
+			StickyMenusOpening(r);
 			break;
 #endif
 

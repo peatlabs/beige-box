@@ -705,7 +705,7 @@ darwin*)
     B2=../../../BasiliskII/src
     BEIGEBOX_INCLUDES="-I$B2/MacOSX -I$B2/Unix -idirafter $B2/include"
     BEIGEBOX_SRCS="beigebox_ppc.cpp beigebox_guest.cpp appearance_theme.cpp $B2/Unix/serial_link.cpp $B2/Unix/keyspan_usb.cpp $B2/Unix/midi_monitor.cpp \
-      $B2/scroll_wheel.cpp \
+      $B2/scroll_wheel.cpp $B2/host_menus.cpp $B2/sticky_menus.cpp \
       $B2/MacOSX/midi_coremidi.cpp $B2/MacOSX/beigebox_ui.mm $B2/MacOSX/host_printing.mm $B2/MacOSX/drive_icons.mm"
     PREFSSRC="../dummy/prefs_dummy.cpp"
   fi

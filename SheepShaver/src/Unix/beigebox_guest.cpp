@@ -1,5 +1,5 @@
 /*
- *  beigebox_guest.cpp - Beige Box inside a Power Mac: alert volume, screen size, Coherence, scrolling
+ *  beigebox_guest.cpp - Beige Box inside a Power Mac: alert volume, screen size, Coherence, scrolling, menus
  *
  *  The same as Basilisk II's video.cpp and slot_rom.cpp do, where it's explained. The
  *  old Mac calls our GetNextEvent filter through its 68K emulator, so 68K code will do.
@@ -20,6 +20,8 @@
 #include "disk.h"
 #include "scroll_wheel.h"
 #include "slot_rom.h"
+#include "sticky_menus.h"
+#include "host_menus.h"
 #include "appearance_theme.h"
 
 #define DEBUG 0
@@ -190,6 +192,93 @@ static const uint16 test_control_code[] = {
 	0x4e75						// rts
 };
 
+// In front of MenuSelect() and PopUpMenuSelect() (see sticky_menus.cpp)
+static const uint16 menu_select_code[] = {
+	0x7000 | STICKY_MENU_BAR,	// moveq #kind,d0
+	M68K_EMUL_OP_BEIGEBOX_MENU,
+	0x4ed0						// jmp (a0)
+};
+static const uint16 popup_select_code[] = {
+	0x7000 | STICKY_POPUP,		// moveq #kind,d0
+	M68K_EMUL_OP_BEIGEBOX_MENU,
+	0x4ed0						// jmp (a0)
+};
+
+// When the item was chosen in the host's menu bar (see host_menus.cpp): d0 = result
+static const uint16 menu_chosen_code[] = {
+	0x205f,						// movea.l (sp)+,a0
+	0x588f,						// addq.l #4,sp         startPt
+	0x2e80,						// move.l d0,(sp)
+	0x4ed0						// jmp (a0)
+};
+
+// The same for one of the system's own menus: the system does it, the program gets 0.
+// Not with Execute68k(), as this may switch to another program
+static const uint16 system_menu_code[] = {
+	0x2f00,						// move.l d0,-(sp)
+	0xa9b5,						// _SystemMenu
+	0x205f,						// movea.l (sp)+,a0
+	0x588f,						// addq.l #4,sp         startPt
+	0x4297,						// clr.l (sp)
+	0x4ed0						// jmp (a0)
+};
+
+// a2 = 16 bytes for the serial numbers of the running and the front process
+static const uint16 front_code[] = {
+	0x558f,						// subq.l #2,sp         OSErr result
+	0x4852,						// pea (a2)
+	0x3f3c, 0x0037,				// move.w #$37,-(sp)    GetCurrentProcess
+	0xa88f,						// _OSDispatch
+	0x558f,						// subq.l #2,sp
+	0x486a, 0x0008,				// pea 8(a2)
+	0x70ff,						// moveq #-1,d0
+	0x2f00,						// move.l d0,-(sp)
+	0x3f3c, 0x0039,				// move.w #$39,-(sp)    GetFrontProcess
+	0xa88f,						// _OSDispatch
+	0x588f,						// addq.l #4,sp
+	0x4e75						// rts
+};
+
+// a2 = window; returns d0 = GetWVariant()
+static const uint16 window_variant_code[] = {
+	0x558f,						// subq.l #2,sp
+	0x2f0a,						// move.l a2,-(sp)
+	0xa80a,						// _GetWVariant
+	0x301f,						// move.w (sp)+,d0
+	0x4e75						// rts
+};
+
+// Returns d0 = HMGetBalloons() in the high byte
+static const uint16 get_balloons_code[] = {
+	0x558f,						// subq.l #2,sp
+	0x303c, 0x0003,				// move.w #3,d0         HMGetBalloons
+	0xa830,						// _Pack14
+	0x301f,						// move.w (sp)+,d0
+	0x4e75						// rts
+};
+
+// Like system_menu_code, but show or hide the help balloons
+static const uint16 toggle_balloons_code[] = {
+	0x558f,						// subq.l #2,sp
+	0x303c, 0x0003,				// move.w #3,d0         HMGetBalloons
+	0xa830,						// _Pack14
+	0x301f,						// move.w (sp)+,d0
+	0x0240, 0x0100,				// andi.w #$100,d0
+	0x0a40, 0x0100,				// eori.w #$100,d0
+	0x558f,						// subq.l #2,sp         OSErr result
+	0x3f00,						// move.w d0,-(sp)
+	0x303c, 0x0104,				// move.w #$104,d0      HMSetBalloons
+	0xa830,						// _Pack14
+	0x548f,						// addq.l #2,sp
+	0x205f,						// movea.l (sp)+,a0
+	0x588f,						// addq.l #4,sp         startPt
+	0x4297,						// clr.l (sp)
+	0x4ed0						// jmp (a0)
+};
+
+uint32 SlotROMStickyProcs[STICKY_KINDS];
+uint32 SlotROMMenuChosenProc = 0, SlotROMSystemMenuProc = 0, SlotROMFrontProc = 0, SlotROMWindowVariantProc = 0;
+uint32 SlotROMGetBalloonsProc = 0, SlotROMToggleBalloonsProc = 0;
 uint32 SlotROMTrackControl = 0, SlotROMGetMouse = 0, SlotROMTestControlProc = 0;	// Not in a slot ROM here
 static const int FILTERS = 8;
 static uint32 filter_procs[FILTERS];				// Entries of our filter
@@ -239,10 +328,20 @@ void VideoGuestReset(void)
 	alert_volume_set = false;
 	ScrollReset();
 	AppearanceThemeReset();
+	StickyMenusReset();
+	HostMenusReset();
 	if (filter_procs[0] == 0) {
 		SlotROMTrackControl = make_proc(track_control_code);
 		SlotROMGetMouse = make_proc(get_mouse_code);
 		SlotROMTestControlProc = make_proc(test_control_code);
+		SlotROMStickyProcs[STICKY_MENU_BAR] = make_proc(menu_select_code);
+		SlotROMStickyProcs[STICKY_POPUP] = make_proc(popup_select_code);
+		SlotROMMenuChosenProc = make_proc(menu_chosen_code);
+		SlotROMSystemMenuProc = make_proc(system_menu_code);
+		SlotROMFrontProc = make_proc(front_code);
+		SlotROMWindowVariantProc = make_proc(window_variant_code);
+		SlotROMGetBalloonsProc = make_proc(get_balloons_code);
+		SlotROMToggleBalloonsProc = make_proc(toggle_balloons_code);
 		resize_proc = make_proc(resize_code);
 		new_desk_proc = make_proc(new_desk_code);
 		copy_desk_proc = make_proc(copy_desk_code);
@@ -255,10 +354,21 @@ void VideoGuestReset(void)
 	}
 }
 
-static bool alert_volume_pending(void)
+static bool program_running(void)
 {
 	const uint8 name_length = ReadMacInt8(0x910);		// CurApName
-	return !alert_volume_set && name_length > 0 && name_length < 32 && ReadMacInt16(0x15a) >= 0x0750;
+	return name_length > 0 && name_length < 32;
+}
+
+static bool alert_volume_pending(void)
+{
+	return !alert_volume_set && program_running() && ReadMacInt16(0x15a) >= 0x0750;
+}
+
+// The menus need our filter all the time
+static bool menus_pending(void)
+{
+	return program_running() && (StickyMenusNeeded() || HostMenusWanted());
 }
 
 static void set_alert_volume(M68kRegisters *r)
@@ -308,7 +418,10 @@ void VideoResizeTick(void)
 	calls = 0;
 	ScrollTick();
 	AppearanceThemeTick();
-	if (filter_procs[0] == 0 || (pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !DiskEjectPending() && !AppearanceThemePending()))
+	if (filter_procs[0] == 0)
+		return;
+	const bool now = pending_id != 0 || pending_desktop != DESKTOP_KEEP || alert_volume_pending() || ScrollPending() || DiskEjectPending() || AppearanceThemePending();
+	if (!now && !menus_pending())
 		return;
 	if (installed && ++quiet_ticks < 120)
 		return;
@@ -326,6 +439,8 @@ void VideoResizeTick(void)
 	// each other for ever.
 	if (entries == FILTERS)
 		return;
+	if (installed && !now && current != next_filters[entry])
+		return;		// Another filter went in front of ours; it calls ours when the program isn't busy
 	entry = entries++;
 	next_filters[entry] = current;
 	WriteMacInt32(jGNEFilter, filter_procs[entry]);
@@ -353,6 +468,8 @@ void VideoGNEFilter(M68kRegisters *r)
 	if (alert_volume_pending())
 		set_alert_volume(r);
 	ScrollGNEFilter(r);
+	HostMenusGNEFilter(r);
+	StickyMenusGNEFilter(r);
 	DiskEjectFilter();
 	AppearanceThemeFilter();
 
