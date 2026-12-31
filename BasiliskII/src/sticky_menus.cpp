@@ -47,7 +47,9 @@ const uint64 SLOW_PROGRAM = 2000000;	// A click opens a menu within this time, o
 const int CLICK_DISTANCE = 6;			// Pixels; farther is dragging
 const int CANCEL_TICKS = 12;			// Time for the menu to see that the mouse has left it
 
+#ifndef SHEEPSHAVER
 static const uint16 traps[STICKY_KINDS] = {0xa93d, 0xa80b};
+#endif
 static uint32 originals[STICKY_KINDS];
 static bool installed = false;
 

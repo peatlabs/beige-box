@@ -7,5 +7,5 @@ trap 'chmod -R u+w "$T"; rm -rf "$T"' EXIT
 T=$(cd "$T" && pwd -P)
 mkdir "$T/home"
 L=BeigeBox/Launcher
-swiftc -parse-as-library -o "$T/test" tests/snapshot_test.swift $L/Snapshots.swift $L/Model.swift $L/HFS.swift $L/DiskCopy.swift
+swiftc -parse-as-library -o "$T/test" tests/snapshot_test.swift $L/Snapshots.swift $L/Model.swift $L/HFS.swift $L/DiskCopy.swift $L/ROM.swift
 TEST_HOME="$T/home" CFFIXED_USER_HOME="$T/home" "$T/test"

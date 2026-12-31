@@ -31,6 +31,10 @@
 
 #import <Cocoa/Cocoa.h>
 #include <mach-o/dyld.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <string>
 
@@ -154,6 +158,10 @@ static void hand_over(NSArray<PrintedFile *> *job)
 		if ([fm moveItemAtPath:f.path toPath:to error:nil])
 			[args addObject:to];
 	}
+	if (args.count == 6) {
+		[fm removeItemAtPath:temp error:nil];		// Nothing left to print
+		return;
+	}
 	NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
 	config.arguments = args;
 	config.activates = ![print_action() isEqualToString:@"printer"];
@@ -230,6 +238,31 @@ static void look_at_files(bool printing)
 		hand_over_pages();
 }
 
+// Several Macs can have the same shared folder. The one that prints keeps the others away
+// from its files; false = another one is printing
+static bool claim_folder(bool claim)
+{
+	static int fd = -1;
+	if (!claim) {
+		if (fd >= 0)
+			close(fd);
+		fd = -1;
+		return false;
+	}
+	if (fd >= 0)
+		return true;
+	if (print_folder == nil)
+		return false;
+	fd = open(print_folder.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return true;				// look_at_files() finds nothing, either
+	if (flock(fd, LOCK_EX | LOCK_NB) == 0 || errno != EWOULDBLOCK)
+		return true;
+	close(fd);
+	fd = -1;
+	return false;
+}
+
 void HostPrintingTick(const char *shared_folder)
 {
 	static int ticks = 0, idle = 0;
@@ -240,6 +273,7 @@ void HostPrintingTick(const char *shared_folder)
 	@autoreleasepool {
 		if (GuestIsPrinting(title, program)) {
 			idle = 0;
+			claim_folder(true);
 			if (title.empty())
 				title = program;
 			NSString *t = [[[NSString alloc] initWithBytes:title.data() length:title.size()
@@ -257,6 +291,7 @@ void HostPrintingTick(const char *shared_folder)
 		if ([print_action() isEqualToString:@"off"] || shared_folder == NULL || *shared_folder == 0) {
 			if (pages.count)
 				hand_over_pages();
+			claim_folder(false);
 			[print_folder release];
 			print_folder = nil;
 			return;
@@ -270,7 +305,11 @@ void HostPrintingTick(const char *shared_folder)
 		}
 		// The driver needs it there (mkdir does nothing if it is, and makes no shared folder)
 		mkdir(print_folder.fileSystemRepresentation, 0755);
+		if (!claim_folder(true))
+			return;
 		look_at_files(idle < 30);
+		if (idle >= 30)
+			claim_folder(false);
 	}
 }
 

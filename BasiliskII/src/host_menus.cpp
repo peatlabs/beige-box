@@ -47,16 +47,14 @@ using std::vector;
 
 // Low memory globals
 static const uint32 SysVersion = 0x15a;
+static const uint32 MBState = 0x172;
 static const uint32 CurApName = 0x910;
 static const uint32 WindowList = 0x9d6;
 static const uint32 MenuList = 0xa1c;
+static const uint32 MBarHeight = 0xbaa;
 
 static const int CLICK_V = 3, CLICK_H = 4;		// Our clicks are at this point of the menu bar
-#ifdef SHEEPSHAVER
-static const int CLICK_TIMEOUT = 300;			// Ticks. Mac OS 8 would open a menu if we gave up too soon
-#else
-static const int CLICK_TIMEOUT = 90;
-#endif
+static const int CLICK_TIMEOUT = 300;			// Ticks. The program would open a menu if we gave up too soon
 static const int LOOK_INTERVAL = 15;
 
 enum { NOTHING, REFRESH, CHOOSE };
@@ -274,6 +272,12 @@ static void click_menu_bar(void)
 {
 	if (pending == NOTHING || clicked != NOTHING)
 		return;
+	if (!(ReadMacInt8(MBState) & 0x80))
+		return;							// The button is down: a click now would end what's being dragged
+	if ((int16)ReadMacInt16(MBarHeight) <= CLICK_V) {
+		pending = NOTHING;				// No menu bar: the click would go to the program's window
+		return;
+	}
 	M68kRegisters r;
 	memset(&r, 0, sizeof(r));
 	r.a[0] = 1;							// mouseDown

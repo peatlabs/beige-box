@@ -420,7 +420,9 @@ final class HFSVolume {
         try writable()
         var isDir: ObjCBool = false
         FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-        let name = try uniqueName(hfsName(fromHost: url.lastPathComponent), in: dir)
+        // As the disk will have it: names in other scripts can all become "??"
+        let roman = macRoman(hfsName(fromHost: url.lastPathComponent)).prefix(31)
+        let name = try uniqueName(String(data: roman, encoding: .macOSRoman) ?? "untitled", in: dir)
         if isDir.boolValue {
             lock.lock()
             let r = runTool("hmkdir", [hpath(dir + [macRoman(name)])], home: home)
@@ -430,7 +432,10 @@ final class HFSVolume {
                                                                    options: [.skipsHiddenFiles])
             for k in kids { try copyIn(k, to: dir + [macRoman(name)]) }
         } else {
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+            let size = [url.path, url.path + "/..namedfork/rsrc"].reduce(Int64(0)) {
+                var st = stat()
+                return $0 + (stat($1, &st) == 0 ? Int64(st.st_size) : 0)
+            }
             if size > freeBytes {
                 throw HFSError(message: "There isn\u{2019}t enough room on the disk for \(url.lastPathComponent).")
             }
@@ -440,6 +445,7 @@ final class HFSVolume {
             defer { try? FileManager.default.removeItem(atPath: tmp) }
             lock.lock()
             let r = runTool("hcopy", [Data("-m".utf8), Data(tmp.utf8), hpath(dir, trailingColon: true, literal: true)], home: home)
+            if r.status != 0 { _ = runTool("hdel", [hpath(dir + [macRoman(name)])], home: home) }    // Only a part of it
             lock.unlock()
             try check(r)
         }
@@ -493,9 +499,18 @@ final class HFSVolume {
     }
 
     // A new, empty HFS disk image
-    static func createImage(at path: String, name: String, bytes: Int64) throws {
+    static func createImage(at finalPath: String, name: String, bytes: Int64) throws {
         let fm = FileManager.default
-        if fm.fileExists(atPath: path) { try fm.removeItem(atPath: path) }
+        if fm.fileExists(atPath: finalPath) {
+            // A running Mac would go on writing to the old one, and lose it
+            let fd = open(finalPath, O_RDONLY | O_NONBLOCK | O_EXLOCK)
+            if fd < 0 && errno == EWOULDBLOCK {
+                throw HFSError(message: "\u{201C}\((finalPath as NSString).lastPathComponent)\u{201D} is in use. Shut down the Mac that\u{2019}s using it first.")
+            }
+            if fd >= 0 { Darwin.close(fd) }
+        }
+        // Under another name until it's complete
+        let path = (finalPath as NSString).deletingLastPathComponent + "/.\(UUID().uuidString).new"
         guard fm.createFile(atPath: path, contents: nil),
               let h = FileHandle(forWritingAtPath: path) else {
             throw HFSError(message: "Could not create \(path).")
@@ -511,6 +526,11 @@ final class HFSVolume {
         if r.status != 0 {
             try? fm.removeItem(atPath: path)
             throw HFSError(message: r.err.isEmpty ? "Could not format the disk." : r.err)
+        }
+        guard Darwin.rename(path, finalPath) == 0 else {
+            let why = String(cString: strerror(errno))
+            try? fm.removeItem(atPath: path)
+            throw HFSError(message: "Could not create \(finalPath): \(why).")
         }
     }
 }

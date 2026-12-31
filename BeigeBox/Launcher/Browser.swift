@@ -35,6 +35,7 @@ final class DiskBrowser: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NS
     var root: HFSNode!
     let queue = OperationQueue()
     var buttons: [NSButton] = []
+    private var closed = false
     var busy = false { didSet { updateState() } }
 
     var openedFrom: String? = nil      // The machine that was selected in the launcher
@@ -365,6 +366,7 @@ final class DiskBrowser: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NS
             do { try work() } catch { failure = error }
             DispatchQueue.main.async {
                 self.busy = false
+                if self.closed { return }
                 self.reloadAll()
                 if let e = failure { self.show(e) }
             }
@@ -597,6 +599,7 @@ final class DiskBrowser: NSObject, NSWindowDelegate, NSOutlineViewDataSource, NS
     }
 
     func windowWillClose(_ notification: Notification) {
+        closed = true
         queue.waitUntilAllOperationsAreFinished()
         volume.close()
         onClose?()

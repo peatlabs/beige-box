@@ -326,6 +326,7 @@ void VideoGuestReset(void)
 	installed = false;
 	key_pattern = normal_pattern = 0;
 	alert_volume_set = false;
+	busy = false;				// It may have crashed while we used it
 	ScrollReset();
 	AppearanceThemeReset();
 	StickyMenusReset();

@@ -37,6 +37,9 @@
 #include "audio.h"
 #include "ether.h"
 #include "serial.h"
+#ifdef HAVE_FRAMEWORK_COREMIDI
+#include "midi_monitor.h"
+#endif
 #include "clip.h"
 #include "extfs.h"
 #include "macos_util.h"
@@ -297,6 +300,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			DiskGuestReset();		// Beige Box
 			ExtFSGuestReset();
 			VideoGuestReset();
+			MIDIPanic();
 #endif
 			EtherResetCachedAllocation();
 			ether_reset();

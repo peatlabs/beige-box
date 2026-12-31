@@ -258,6 +258,30 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 	return p;
 }
 
+static FSItem *guest_name_owner(const char *guest_name, const FSItem *parent)
+{
+	for (FSItem *p = first_fs_item; p; p = p->next)
+		if (p->parent == parent && !strcmp(p->guest_name, guest_name))
+			return p;
+	return NULL;
+}
+
+static std::string host_path(const FSItem *p)
+{
+	return p->id == ROOT_ID ? std::string(RootPath) : host_path(p->parent) + "/" + p->name;
+}
+
+// Is this item the file with that name in its folder, or is there no file for it any more?
+static bool is_same_or_gone(const FSItem *p, const char *name)
+{
+	const int saved_errno = errno;
+	struct stat a, b;
+	const bool yes = lstat(host_path(p).c_str(), &a) != 0 ||
+		(lstat((host_path(p->parent) + "/" + name).c_str(), &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino);
+	errno = saved_errno;
+	return yes;
+}
+
 /*
  *  Find FSItem for given name and parent, construct new FSItem if not found
  */
@@ -271,16 +295,41 @@ static FSItem *find_fsitem(const char *name, FSItem *parent)
 		p = p->next;
 	}
 
-	// Not found, construct new FSItem
-	return create_fsitem(name, host_encoding_to_macroman(name), parent);
+	// Not found, construct new FSItem. Names that are the same for the old Mac (it only has
+	// 31 characters) get a number, or it would take one file for the other
+	std::string guest_name = std::string(host_encoding_to_macroman(name)).substr(0, 31);
+	const std::string whole = guest_name;
+	for (int i = 2; (p = guest_name_owner(guest_name.c_str(), parent)) != NULL; i++) {
+		if (is_same_or_gone(p, name)) {
+			// The old Mac asked for it by name before it was seen here
+			delete[] p->name;
+			p->name = new char[strlen(name) + 1];
+			strcpy(p->name, name);
+			return p;
+		}
+		const size_t dot = whole.rfind('.');
+		const char *host_dot = strrchr(name, '.');
+		std::string end = "~" + std::to_string(i);
+		if (host_dot && host_dot != name && strlen(host_dot) <= 6)
+			end += host_encoding_to_macroman(host_dot);
+		else if (dot != std::string::npos && dot > 0 && whole.size() - dot <= 6)
+			end += whole.substr(dot);
+		const std::string start = whole.size() <= 31 - end.size() && dot != std::string::npos && dot > 0 && whole.size() - dot <= 6
+			? whole.substr(0, dot) : whole.substr(0, 31 - end.size());
+		guest_name = start + end;
+	}
+	return create_fsitem(name, guest_name.c_str(), parent);
 }
 
 /*
  *  Find FSItem for given guest_name and parent, construct new FSItem if not found
  */
 
+// NULL if it can't be a name: these would lead out of the shared folder
 static FSItem *find_fsitem_guest(const char *guest_name, FSItem *parent)
 {
+	if (guest_name[0] == 0 || !strcmp(guest_name, ".") || !strcmp(guest_name, ".."))
+		return NULL;
 	FSItem *p = first_fs_item;
 	while (p) {
 		if (p->parent == parent && !strcmp(p->guest_name, guest_name))
@@ -504,7 +553,10 @@ bool ExtFSOpenImage(uint32 spec)
 		return false;
 	char name[32];
 	strn2cstr(name, (char *)Mac2HostAddr(spec + 7), ReadMacInt8(spec + 6) & 31);
-	get_path_for_fsitem(find_fsitem_guest(name, parent));
+	FSItem *item = find_fsitem_guest(name, parent);
+	if (item == NULL)
+		return false;
+	get_path_for_fsitem(item);
 	if (!is_plain_image(full_path))
 		return false;
 	static const char *const cds[] = {"iso", "toast", "cdr", NULL};
@@ -1087,6 +1139,8 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 
 				// Search for the next delimiter from startOffset
 				result = get_path_component_name(parseRec);
+				if (result == noErr && ReadMacInt16(parseRec + ppComponentLength) > 31)
+					result = bdNamErr;		// It comes from the old Mac, and has to fit below
 				if (result == noErr) {
 					if (ReadMacInt16(parseRec + ppComponentLength) == 0) {
 
@@ -1106,7 +1160,10 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 						char name[32];
 						strn2cstr(name, (char *)Mac2HostAddr(ReadMacInt32(parseRec + ppNamePtr)) + ReadMacInt16(parseRec + ppStartOffset) + 1, ReadMacInt16(parseRec + ppComponentLength));
 						D(bug("  entering %s\n", name));
-						p = find_fsitem_guest(name, p);
+						FSItem *folder = find_fsitem_guest(name, p);
+						if (folder == NULL)
+							return bdNamErr;
+						p = folder;
 						current_dir = p->id;
 
 						// startOffset = start of next component
@@ -1130,6 +1187,8 @@ static int16 get_item_and_path(uint32 pb, uint32 dirID, FSItem *&item, bool no_v
 					strn2cstr(name, (char *)Mac2HostAddr(ReadMacInt32(parseRec + ppNamePtr)) + ReadMacInt16(parseRec + ppStartOffset) + 1, ReadMacInt16(parseRec + ppComponentLength));
 					D(bug("  object is %s\n", name));
 					item = find_fsitem_guest(name, p);
+					if (item == NULL)
+						return bdNamErr;
 				}
 			}
 		}
@@ -1464,7 +1523,10 @@ read_next_de:
 			}
 			if (de->d_name[0] == '.')
 				goto read_next_de;	// Suppress names beginning with '.' (MacOS could interpret these as driver names)
-			//!! suppress directories
+			// Only files count here. HyperCard looks for a stack this way, and gives up at the first error.
+			struct stat dst;
+			if (fstatat(dirfd(d), de->d_name, &dst, 0) == 0 && S_ISDIR(dst.st_mode))
+				goto read_next_de;
 		}
 		add_path_comp(de->d_name);
 

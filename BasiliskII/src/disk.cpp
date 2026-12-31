@@ -244,6 +244,13 @@ static void find_hfs_partition(disk_drive_info &info)
  *  Initialization
  */
 
+static vector<string> not_opened;
+
+const vector<string> &DisksNotOpened(void)
+{
+	return not_opened;
+}
+
 void DiskInit(void)
 {
 	// No drives specified in prefs? Then add defaults
@@ -263,7 +270,8 @@ void DiskInit(void)
 		if (fh) {
 			drives.push_back(disk_drive_info(fh, SysIsReadOnly(fh)));
 			drives.back().path = str;
-		}
+		} else
+			not_opened.push_back(str);
 	}
 
 	// Empty slots for disk images inserted while running
@@ -764,7 +772,7 @@ static drive_vec::iterator find_image(const char *path)
 {
 	drive_vec::iterator info, end = drives.end();
 	for (info = drives.begin(); info != end; ++info)
-		if (info->fh && SysIsSameFile(info->fh, path))
+		if (info->fh && (info->path == path || SysIsSameFile(info->fh, path)))
 			break;
 	return info;
 }

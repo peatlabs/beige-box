@@ -11,10 +11,9 @@ import AppKit
 // MARK: - Window controller
 
 final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    let prefsPath: String
+    private(set) var prefsPath: String
     let running: Bool
-    let startApp: String?
-    let machine: Machine?          // nil: opened on its own, quit when done
+    private(set) var machine: Machine? // nil: opened on its own, quit when done
     let isNew: Bool
     var onDone: ((Machine?) -> Void)? = nil
     var finished = false
@@ -58,7 +57,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let networkCheck = NSButton(checkboxWithTitle: "Internet access for the emulated Mac", target: nil, action: nil)
     let proxyCheck = NSButton(checkboxWithTitle: "Web proxy for old browsers", target: nil, action: nil)
 
-    let ramSizes = [4, 8, 12, 14, 16, 24, 32, 64, 128, 256, 512]
+    var ramSizes = [4, 8, 12, 14, 16, 24, 32, 64, 128, 256, 512]
     let screenSizes = ["512x384", "640x480", "800x600", "832x624", "1024x768", "1152x870",
                        "1280x960", "1280x1024", "1440x900", "1600x1200", "1920x1080"]
     let processors = [("68020", 2), ("68030", 3), ("68040", 4)]
@@ -66,10 +65,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let depths: [(String, Int)] = [("Black & White", 1), ("4 Grays", 2), ("16 Colors", 4),
                                    ("256 Colors", 8), ("Thousands", 16), ("Millions", 32)]
 
-    init(prefsPath: String, running: Bool, startApp: String?, machine: Machine? = nil, isNew: Bool = false) {
+    init(prefsPath: String, running: Bool, machine: Machine? = nil, isNew: Bool = false) {
         self.prefsPath = machine?.prefsPath ?? prefsPath
         self.running = running
-        self.startApp = startApp
         self.machine = machine
         self.isNew = isNew
         self.prefs = PrefsFile(path: machine?.prefsPath ?? prefsPath)
@@ -265,7 +263,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
         let cancel = button("Cancel", #selector(cancel))
         cancel.keyEquivalent = "\u{1b}"
-        let save = button(startApp != nil ? "Save and Start" : (isNew ? "Create" : "Save"), #selector(save))
+        let save = button(isNew ? "Create" : "Save", #selector(save))
         save.keyEquivalent = "\r"
         var bottom: [NSView] = []
         if running {
@@ -325,7 +323,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         diskTable.reloadData()
 
         let ram = (Int(prefs.value("ramsize") ?? "") ?? 14 << 20) >> 20
-        ramPopup.selectItem(at: ramSizes.firstIndex(of: ram) ?? ramSizes.firstIndex(of: 14)!)
+        if !ramSizes.contains(ram) {        // Set by hand in the prefs file: keep it
+            ramSizes.append(ram)
+            ramPopup.addItem(withTitle: "\(ram) MB")
+        }
+        ramPopup.selectItem(at: ramSizes.firstIndex(of: ram)!)
         ramChanged()
 
         let screen = (prefs.value("screen") ?? "win/1024/768").split(separator: "/")
@@ -462,6 +464,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
                 var s = LauncherSettings.load()
                 if s.autoStart == m.name { s.autoStart = newName; s.save() }
                 target = dest
+                machine = dest          // If saving fails, the next try is with the new name
+                prefsPath = dest.prefsPath
             }
             prefs.set([("title", [target!.name])])
         }
@@ -504,14 +508,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTableViewDataSourc
             finish(target)
             return
         }
-        if let app = startApp {
-            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app),
-                                               configuration: NSWorkspace.OpenConfiguration()) { _, _ in
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-            }
-        } else {
-            NSApp.terminate(nil)
-        }
+        NSApp.terminate(nil)
     }
 
     // Steps for getting this Mac online. What it turns on, it turns on here, to be saved with the rest.

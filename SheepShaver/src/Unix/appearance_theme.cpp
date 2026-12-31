@@ -33,8 +33,8 @@ static const int TIMEOUT = 10 * 60;						// Ticks
 
 // Fields of parameter blocks
 enum {
-	pbNamePtr = 18, pbVRefNum = 22, pbRefNum = 24, pbPermission = 27, pbDirIndex = 28, pbFinderInfo = 32,
-	pbBuffer = 32, pbReqCount = 36, pbActCount = 40, pbPosMode = 44, pbDirID = 48, pbResourceSize = 64,
+	pbNamePtr = 18, pbVRefNum = 22, pbPermission = 27, pbDirIndex = 28, pbFinderInfo = 32,
+	pbBuffer = 32, pbReqCount = 36, pbPosMode = 44, pbDirID = 48, pbResourceSize = 64,
 	pbSize = 122
 };
 static const uint32 BLOCK_SIZE = 0x8000;

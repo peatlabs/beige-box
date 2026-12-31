@@ -684,7 +684,7 @@ static char * decode_dns_name(const char * data) {
 
 	char * decoded_name_str_pos = decoded_name_str;
 	while (*data != '\0') {
-		int part_len = *data++;
+		int part_len = (unsigned char)*data++;
 		query_str_len--;
 		if (query_str_len < part_len) {
 			D("decode_dns_name(): part went off the end of the string\n");
@@ -775,6 +775,11 @@ static bool resolve_dns_request(struct socket * so, struct sockaddr_in addr, cad
 
 	D("DNS host query for %s\n", decoded_name_str);
 
+	if (len < (int)sizeof(struct QUESTION)) {
+		D("DNS query is cut off\n");
+		free(decoded_name_str);
+		return false;
+	}
 	POP_DATA(struct QUESTION, qinfo, data, len);
 
 	if (ntohs(qinfo.qtype) != 1 /* type A */ || ntohs(qinfo.qclass) != 1 /* class IN */ ) {
@@ -910,6 +915,7 @@ sosendto(struct socket *so, struct mbuf *m)
 	DEBUG_ARG("m = %lx", (long)m);
 	
         addr.sin_family = AF_INET;
+	addr.sin_port = so->so_fport;		/* resolve_dns_request() answers from it */
 	if ((so->so_faddr.s_addr & htonl(0xffffff00)) == special_addr.s_addr) {
 	  /* It's an alias */
 	  switch(ntohl(so->so_faddr.s_addr) & 0xff) {
@@ -927,7 +933,6 @@ sosendto(struct socket *so, struct mbuf *m)
 	  }
 	} else
 	  addr.sin_addr = so->so_faddr;
-	addr.sin_port = so->so_fport;
 
 	DEBUG_MISC((dfd, " sendto()ing, addr.sin_port=%d, addr.sin_addr.s_addr=%.16s\n", ntohs(addr.sin_port), inet_ntoa(addr.sin_addr)));
 	

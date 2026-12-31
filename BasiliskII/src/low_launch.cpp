@@ -79,6 +79,12 @@ void LowLaunchTick(void)
 		launch_routine = launch;
 }
 
+bool LowLaunchPending(void)
+{
+	const uint8 name_length = ReadMacInt8(0x910);		// CurApName: a program is running
+	return launch_routine != 0 && launch_routine != patched && name_length > 0 && name_length < 32;
+}
+
 static void remove_patch(void)
 {
 	if (patched && ReadMacInt32(patched) == OUR_CODE)

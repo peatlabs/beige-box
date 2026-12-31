@@ -34,6 +34,9 @@ extern uint32 DiskIconAddr;				// Icon address (Mac address space, set by PatchR
 extern void DiskInit(void);
 extern void DiskExit(void);
 
+// Disks in the settings that DiskInit() couldn't open
+extern const std::vector<std::string> &DisksNotOpened(void);
+
 extern void DiskInterrupt(void);
 
 extern bool DiskMountVolume(void *fh);

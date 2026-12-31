@@ -220,6 +220,7 @@ final class LauncherController: NSObject, NSWindowDelegate, NSMenuItemValidation
     var browsers: [DiskBrowser] = []
     var snapshotWindows: [SnapshotsController] = []
     var guides: [InternetGuide] = []
+    private var starting: Set<String> = []          // Prefs files of machines on their way
     var setup: SetupController?
     let columns = 4
     lazy var preferences = PreferencesController()
@@ -301,6 +302,10 @@ final class LauncherController: NSObject, NSWindowDelegate, NSMenuItemValidation
         running = Machine.runningProcesses()
         // Its Mac may have been renamed or deleted
         for c in snapshotWindows where !machines.contains(where: { $0.name == c.machine.name }) { c.window.close() }
+        for g in guides where !machines.contains(where: { $0.prefsPath == g.prefsPath }) { g.window.close() }
+        for c in settingsWindows {
+            if let m = c.machine, !machines.contains(where: { $0.name == m.name }) { c.window.close() }
+        }
         if selectedName == nil || !machines.contains(where: { $0.name == selectedName }) {
             selectedName = machines.first?.name
         }
@@ -377,6 +382,11 @@ final class LauncherController: NSObject, NSWindowDelegate, NSMenuItemValidation
             app.activate()
             return
         }
+        if starting.contains(m.prefsPath) { return }
+        if snapshotWindows.contains(where: { $0.machine.name == m.name && $0.busy }) {
+            alert("\(m.name) can\u{2019}t start yet", "Beige Box is still working on a snapshot of it. Try again in a moment.")
+            return
+        }
         let p = m.prefs
         let rom = p.value("rom") ?? ""
         if rom.isEmpty || !FileManager.default.fileExists(atPath: rom) {
@@ -388,6 +398,9 @@ final class LauncherController: NSObject, NSWindowDelegate, NSMenuItemValidation
             alert("\(m.name) has no disks", "Add a startup disk in its settings first.") { self.openSettings(m) }
             return
         }
+        // It takes a moment to show up as running, and a second click would start it twice
+        starting.insert(m.prefsPath)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.starting.remove(m.prefsPath) }
         m.start(mounting: image) { error in
             if let e = error { self.alert("Could not start \(m.name)", e.localizedDescription) } else { done?() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshRunning() }
@@ -422,7 +435,7 @@ final class LauncherController: NSObject, NSWindowDelegate, NSMenuItemValidation
             open.window.makeKeyAndOrderFront(nil)
             return
         }
-        let c = SettingsController(prefsPath: m.prefsPath, running: running[m.prefsPath] != nil, startApp: nil,
+        let c = SettingsController(prefsPath: m.prefsPath, running: running[m.prefsPath] != nil,
                                    machine: m, isNew: isNew)
         c.onDone = { [weak self, weak c] saved in
             guard let self = self else { return }
@@ -772,6 +785,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let l = launcher else { return .terminateNow }
+        if l.snapshotWindows.contains(where: { $0.busy }) {
+            // Stopping halfway could leave disks under other names
+            let a = NSAlert()
+            a.messageText = "Beige Box is still working on a snapshot"
+            a.informativeText = "Quit when it\u{2019}s finished."
+            a.runModal()
+            return .terminateCancel
+        }
+        for c in l.settingsWindows where c.isNew { c.window.close() }       // Removes the unfinished machine
+        return .terminateNow
+    }
+
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         sender.reply(toOpenOrPrint: .success)
         openedFiles = true
@@ -923,10 +950,8 @@ if args.count >= 3, args[1] == "--internet" {
 } else if args.count >= 2, !args[1].hasPrefix("-") {
     // Edit one prefs file (from a running Beige Box's Settings… or first-run setup)
     showInDock(Machine.runningProcesses().isEmpty)
-    var startApp: String? = nil
-    if let i = args.firstIndex(of: "--start"), i + 1 < args.count { startApp = args[i + 1] }
     buildMenus(launcher: nil)
-    let c = SettingsController(prefsPath: args[1], running: args.contains("--running"), startApp: startApp)
+    let c = SettingsController(prefsPath: args[1], running: args.contains("--running"))
     delegate.standalone = c
     c.window.center()
     c.window.makeKeyAndOrderFront(nil)

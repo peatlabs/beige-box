@@ -21,7 +21,9 @@
 #define LOW_LAUNCH_H
 
 extern void LowLaunchReset(void);						// The old Mac restarted
+extern bool LowLaunchPending(void);			// Needs our event filter
 extern void LowLaunchTick(void);						// 60 times a second
+extern bool LowLaunchPending(void);						// Needs our GetNextEvent filter
 extern void LowLaunchGNEFilter(void);					// From our GetNextEvent filter
 extern void LowLaunch(M68kRegisters *r);				// From our _Launch, before
 extern void LowLaunchDone(const M68kRegisters *r);		// and after

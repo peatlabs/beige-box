@@ -630,14 +630,14 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 	open_flags |= (is_cdrom ? O_NONBLOCK : 0);
 #endif
 #if defined(__MACOSX__)
-	open_flags |= (is_file ? O_EXLOCK | O_NONBLOCK : 0);
+	open_flags |= (is_file ? (read_only ? O_SHLOCK : O_EXLOCK) | O_NONBLOCK : 0);
 #endif
 	int fd = open(name, open_flags);
 #if defined(__MACOSX__)
-	if (fd < 0 && (open_flags & O_EXLOCK)) {
-		if (errno == EOPNOTSUPP) {
+	if (fd < 0 && (open_flags & (O_EXLOCK | O_SHLOCK))) {
+		if (errno == EOPNOTSUPP || errno == ENOTSUP) {
 			// File system does not support locking. Try again without.
-			open_flags &= ~O_EXLOCK;
+			open_flags &= ~(O_EXLOCK | O_SHLOCK);
 			fd = open(name, open_flags);
 		} else if (errno == EAGAIN) {
 			// File is likely already locked by another process.
@@ -667,6 +667,11 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 			lseek(fd, 0, SEEK_SET);
 			read(fd, data, 256);
 			FileDiskLayout(size, data, fh->start_byte, fh->file_size);
+			// Not a header, but something extra at the end
+			if (fh->start_byte && !IsDiskAt(fd, fh->start_byte) && IsDiskAt(fd, 0)) {
+				fh->start_byte = 0;
+				fh->file_size = size & ~(loff_t)0x1ff;
+			}
 		} else {
 			struct stat st;
 			if (fstat(fd, &st) == 0) {
@@ -970,8 +975,9 @@ bool SysIsSameFile(void *arg, const char *path)
 	mac_file_handle *fh = (mac_file_handle *)arg;
 	if (!fh || !fh->name || !path)
 		return false;
+	// The file may have another name by now
 	struct stat a, b;
-	if (stat(fh->name, &a) != 0 || stat(path, &b) != 0)
+	if ((fh->fd >= 0 && !fh->generic_disk ? fstat(fh->fd, &a) : stat(fh->name, &a)) != 0 || stat(path, &b) != 0)
 		return false;
 	return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }

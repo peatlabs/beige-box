@@ -18,7 +18,7 @@ final class SnapshotsController: NSObject, NSWindowDelegate, NSTableViewDataSour
     private let remove = NSButton(title: "Delete\u{2026}", target: nil, action: nil)
     private let status = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
-    private var busy = false
+    private(set) var busy = false
 
     init(machine: Machine) {
         self.machine = machine

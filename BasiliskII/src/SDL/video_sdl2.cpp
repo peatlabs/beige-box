@@ -2522,6 +2522,8 @@ static bool coherence_enter(void)
 {
 	if (display_type != DISPLAY_WINDOW || is_fullscreen(sdl_window) || classic_mode)
 		return false;
+	if (ReadMacInt16(0x15a) < 0x0750)		// SysVersion: it takes the Display Manager
+		return false;
 	SDL_Rect usable;
 	if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(sdl_window), &usable) != 0)
 		return false;
@@ -2674,6 +2676,7 @@ static void coherence_tick(void)
 #ifdef BEIGEBOX_RESIZE
 static uint32 last_video_interrupt = 0;		// SDL_GetTicks()
 
+#ifndef SHEEPSHAVER
 // The old Mac holds its interrupts off, so VideoInterrupt() isn't called. If that
 // goes on it has probably crashed: keep the window, its buttons and the host's menus alive.
 static void interrupt_held_off(void)
@@ -2689,6 +2692,7 @@ static void interrupt_held_off(void)
 	last = SDL_GetTicks();
 	active = false;
 }
+#endif
 #endif
 
 #ifdef BEIGEBOX_RESIZE

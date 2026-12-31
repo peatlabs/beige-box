@@ -245,7 +245,7 @@ static int try_open(const char *path, bool read_only, bool *locked) {
 	int fd = open(path, oflags | lockflags);
 #if defined(__MACOSX__)
 	if (fd == -1) {
-		if (errno == EOPNOTSUPP) { // no locking support, try again
+		if (errno == EOPNOTSUPP || errno == ENOTSUP) { // no locking support, try again
 			fd = open(path, oflags);
 		} else if (errno == EAGAIN) { // locked
 			*locked = true;

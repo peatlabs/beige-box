@@ -604,7 +604,7 @@ struct tos_t tcptos[] = {
 	  {0, 6667, IPTOS_THROUGHPUT, EMU_IRC},	/* IRC */
 	  {0, 6668, IPTOS_THROUGHPUT, EMU_IRC},	/* IRC undernet */
 	  {0, 7070, IPTOS_LOWDELAY, EMU_REALAUDIO }, /* RealAudio control */
-	  {0, 113, IPTOS_LOWDELAY, EMU_IDENT }, /* identd protocol */
+	  /* Beige Box: not identd's port 113. EMU_IDENT writes past its buffer (CVE-2019-6778) */
 	  {0, 0, 0, 0}
 };
 
@@ -1022,6 +1022,8 @@ do_prompt:
 		}
 #endif		
         case EMU_FTP: /* ftp */
+		if (M_FREEROOM(m) < 1)
+			return 1;
 		*(m->m_data+m->m_len) = 0; /* NULL terminate for strstr */
 		if ((bptr = (char *)strstr(m->m_data, "ORT")) != NULL) {
 			struct socket * control_so = so;
@@ -1126,6 +1128,8 @@ do_prompt:
 		/*
 		 * Need to emulate DCC CHAT, DCC SEND and DCC MOVE
 		 */
+		if (M_FREEROOM(m) < 1)
+			return 1;
 		*(m->m_data+m->m_len) = 0; /* NULL terminate the string for strstr */
 		if ((bptr = (char *)strstr(m->m_data, "DCC")) == NULL)
 			 return 1;

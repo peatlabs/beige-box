@@ -1731,6 +1731,9 @@ void ErrorAlert(const char *text)
 	display_alert(STR_ERROR_ALERT_TITLE, STR_GUI_ERROR_PREFIX, STR_QUIT_BUTTON, text);
 #else
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#ifdef HAVE_FRAMEWORK_COREMIDI
+	BeigeBoxErrorAlert(text);
+#endif
 #endif
 }
 

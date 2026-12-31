@@ -206,6 +206,13 @@ static void copy_to_shared(NSString *path)
 			@"Choose a shared folder in Beige Box Settings to copy files into the emulated Mac.");
 		return;
 	}
+	// A folder with the shared one in it would be copied into itself
+	NSString *from = path.stringByResolvingSymlinksInPath, *into = shared.stringByResolvingSymlinksInPath;
+	if ([into isEqualToString:from] || [into hasPrefix:[from stringByAppendingString:@"/"]]) {
+		show_alert(@"Could not copy to the shared folder",
+			[NSString stringWithFormat:@"The shared folder is in \u201C%@\u201D.", path.lastPathComponent]);
+		return;
+	}
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
 		NSString *name = path.lastPathComponent;
 		NSString *dest = [shared stringByAppendingPathComponent:name];
@@ -218,9 +225,11 @@ static void copy_to_shared(NSString *path)
 		BOOL dir = NO;
 		[[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&dir];
 		copyfile_flags_t flags = COPYFILE_ALL | (dir ? COPYFILE_RECURSIVE : 0);
-		if (copyfile(path.fileSystemRepresentation, dest.fileSystemRepresentation, NULL, flags) != 0)
-			show_alert(@"Could not copy to the shared folder", [NSString stringWithFormat:@"%@: %s", name, strerror(errno)]);
-		else
+		if (copyfile(path.fileSystemRepresentation, dest.fileSystemRepresentation, NULL, flags) != 0) {
+			const int error = errno;
+			[[NSFileManager defaultManager] removeItemAtPath:dest error:nil];	// Only a part of it
+			show_alert(@"Could not copy to the shared folder", [NSString stringWithFormat:@"%@: %s", name, strerror(error)]);
+		} else
 			ExtFSHostChanged();
 	});
 }
@@ -332,14 +341,14 @@ static void open_on_host_with_beige_box(NSString *path)
 }
 
 // Mount an image; returns false if the file is not a disk image at all
-static bool mount_image(NSString *path, bool explain_non_images)
+static bool mount_image(NSString *path, bool explain_non_images, bool read_only = false)
 {
 	const image_kind kind = classify_image(path);
 	if (kind == IMAGE_MOUNTABLE || kind == IMAGE_DISK_COPY)
 		open_on_host_with_beige_box(path);
 	switch (kind) {
 		case IMAGE_MOUNTABLE:
-			DiskInsertImage(path.fileSystemRepresentation, is_cd_image(path));
+			DiskInsertImage(path.fileSystemRepresentation, read_only || is_cd_image(path));
 			return true;
 		case IMAGE_UDIF:
 			convert_and_mount(path);
@@ -622,7 +631,7 @@ static void disk_wanted(const std::string &text, const std::vector<known_image> 
 					converting = [found copy];
 					since = now;
 				}
-				mount_image(found, false);
+				mount_image(found, false, true);		// Only a program asked for it, not the user
 			}
 		}
 	});
@@ -1630,6 +1639,37 @@ static void listen_for_images(void)
 		}];
 }
 
+bool BeigeBoxErrorAlert(const char *text)
+{
+	if (![NSThread isMainThread])
+		return false;
+	@autoreleasepool {
+		[NSApplication sharedApplication];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+		[NSApp activateIgnoringOtherApps:YES];
+		NSAlert *a = [[[NSAlert alloc] init] autorelease];
+		a.messageText = @"The old Mac can\u2019t run";
+		a.informativeText = [NSString stringWithUTF8String:text] ?: @"";
+		[a runModal];
+	}
+	return true;
+}
+
+static void show_disks_not_opened(void)
+{
+	NSMutableArray *lines = [NSMutableArray array];
+	for (const std::string &disk : DisksNotOpened()) {
+		NSString *path = [NSString stringWithUTF8String:disk.c_str()];
+		if (path == nil || [path hasPrefix:@"/dev/"])
+			continue;
+		const bool exists = [[NSFileManager defaultManager] fileExistsAtPath:path];
+		[lines addObject:[NSString stringWithFormat:exists ? @"%@ can\u2019t be opened. Another Mac that\u2019s running may be using it."
+			: @"%@ isn\u2019t there any more. It may have been moved, renamed or deleted.", path.lastPathComponent]];
+	}
+	if (lines.count)
+		show_alert(lines.count == 1 ? @"This Mac is missing a disk" : @"This Mac is missing disks", [lines componentsJoinedByString:@"\n\n"]);
+}
+
 void BeigeBoxInstallMenu(const char *prefs_path)
 {
 	@autoreleasepool {
@@ -1641,6 +1681,7 @@ void BeigeBoxInstallMenu(const char *prefs_path)
 		DiskSetAlreadyMountedCallback(already_mounted);
 		DiskSetEjectFailedCallback(eject_failed);
 		DiskSetWantedCallback(disk_wanted);
+		show_disks_not_opened();
 		listen_for_programs();
 		listen_for_images();
 		ignore_pinches();

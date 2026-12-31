@@ -45,4 +45,18 @@ typedef disk_generic::status (disk_factory)(const char *path, bool read_only,
 extern disk_factory disk_sparsebundle_factory;
 extern disk_factory disk_vhd_factory;
 
+// Does a Mac disk start here in the file: a partition map or a volume (HFS, HFS+, HFSX, MFS)?
+static inline bool IsDiskAt(int fd, loff_t at)
+{
+	uint8 b[2];
+	if (pread(fd, b, 2, at) == 2 && b[0] == 'E' && b[1] == 'R')
+		return true;
+	if (pread(fd, b, 2, at + 512) == 2 && b[0] == 'P' && b[1] == 'M')
+		return true;
+	if (pread(fd, b, 2, at + 1024) != 2)
+		return false;
+	const int id = b[0] << 8 | b[1];
+	return id == 0x4244 || id == 0x482b || id == 0x4858 || id == 0xd2d7;
+}
+
 #endif

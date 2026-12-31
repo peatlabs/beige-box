@@ -11,6 +11,9 @@
 // Set up menus and the shared folder watcher (after the emulator is initialized)
 extern void BeigeBoxInstallMenu(const char *prefs_path);
 
+// Say why Beige Box can't go on. False if it can't be shown here
+extern bool BeigeBoxErrorAlert(const char *text);
+
 // A new emulator window was created (NSWindow *); adds the title bar buttons
 extern void BeigeBoxWindowCreated(void *nswindow);
 
