@@ -236,6 +236,7 @@ void VideoGuestReset(void)
 	pending_id = 0;
 	pending_desktop = DESKTOP_KEEP;
 	installed = false;
+	busy = false;				// It may have crashed while we used it
 	key_pattern = normal_pattern = 0;
 	alert_volume_set = false;
 	ScrollReset();

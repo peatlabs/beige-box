@@ -793,7 +793,7 @@ static drive_vec::iterator find_image(const char *path)
 {
 	drive_vec::iterator info, end = drives.end();
 	for (info = drives.begin(); info != end; ++info)
-		if (info->fh && SysIsSameFile(info->fh, path))
+		if (info->fh && (info->path == path || SysIsSameFile(info->fh, path)))
 			break;
 	return info;
 }
@@ -1122,6 +1122,14 @@ static void insert_pending_images(void)
 	}
 }
 
+
+string DiskImageMoved(void)
+{
+	for (size_t i = 0; i < drives.size(); i++)
+		if (drives[i].fh && !SysIsSameFile(drives[i].fh, drives[i].path.c_str()))
+			return drives[i].path;
+	return "";
+}
 
 vector<string> DiskImagesInUse(void)
 {

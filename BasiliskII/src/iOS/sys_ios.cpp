@@ -12,6 +12,7 @@
 #include "sysdeps.h"
 
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <atomic>
 #include <string>
 
@@ -132,9 +133,13 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 	mac_file_handle *fh = new mac_file_handle{name, fd, read_only, is_cdrom, true, 0, 0, NULL};
 	const loff_t size = lseek(fd, 0, SEEK_END);
 	uint8 header[256];
-	if (pread(fd, header, sizeof(header), 0) == (ssize_t)sizeof(header))
+	if (pread(fd, header, sizeof(header), 0) == (ssize_t)sizeof(header)) {
 		FileDiskLayout(size, header, fh->start_byte, fh->size);		// Is it a Disk Copy image?
-	else
+		if (fh->start_byte && !IsDiskAt(fd, fh->start_byte) && IsDiskAt(fd, 0)) {
+			fh->start_byte = 0;			// No, there's something extra at the end
+			fh->size = size & ~(loff_t)0x1ff;
+		}
+	} else
 		fh->size = size;
 	return fh;
 }
@@ -196,7 +201,14 @@ bool SysIsReadOnly(void *arg)
 
 bool SysIsSameFile(void *arg, const char *path)
 {
-	return arg && ((mac_file_handle *)arg)->name == path;
+	mac_file_handle *fh = (mac_file_handle *)arg;
+	if (fh == NULL)
+		return false;
+	struct stat a, b;
+	if (stat(path, &b))
+		return false;
+	// The file may have been moved, and another one put in its place
+	return fh->fd < 0 ? fh->name == path : fstat(fh->fd, &a) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
 bool SysIsFixedDisk(void *)

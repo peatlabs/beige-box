@@ -55,7 +55,7 @@ uint8 *ScratchMem = NULL;			// For the ROM to write to
 char *vde_sock = NULL;
 uint8_t *CoreFrameBuffer = NULL;
 
-static pthread_t emul_thread, tick_thread, xpram_thread;
+static pthread_t tick_thread, xpram_thread;
 static bool tick_thread_active = false, xpram_thread_active = false;
 static volatile bool threads_cancel = false;
 static uint8 last_xpram[XPRAM_SIZE];
@@ -229,9 +229,6 @@ uint16 emulated_ticks;
 
 void cpu_do_check_ticks(void)			// Every 64K instructions
 {
-	static const int delay = PrefsFindInt32("delay");
-	if (delay)
-		usleep(delay);
 }
 
 
@@ -300,7 +297,6 @@ static bool load_rom(void)
 static void *emul_func(void *)
 {
 	pthread_setname_np("Old Mac");
-	emul_thread = pthread_self();
 	srand(time(NULL));
 	tzset();
 

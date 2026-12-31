@@ -323,9 +323,11 @@ ip_reass(register struct ip *ip, register struct ipq *fp)
 			m_adj(dtom(q), i);
 			break;
 		}
+		/* Beige Box: take it out first, and only then free it (CVE-2019-15890) */
+		struct ipasfrag *covered = q;
 		q = q->ipf_next;
-		m_freem(dtom(q->ipf_prev));
-		ip_deq(q->ipf_prev);
+		ip_deq(covered);
+		m_freem(dtom(covered));
 	}
 
 insert:

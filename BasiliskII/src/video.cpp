@@ -1032,6 +1032,7 @@ void VideoGuestReset(void)
 	pending_desktop = DESKTOP_KEEP;
 	key_pattern = normal_pattern = 0;
 	alert_volume_set = false;
+	resize_busy = false;		// It may have crashed while we used it
 }
 
 // Is it time to see to the alert volume? That needs Sound Manager 3, which System
@@ -1096,7 +1097,7 @@ void VideoResizeTick(void)
 	LowLaunchTick();
 	GuestDriveOpenTick();
 	ExtFSTick();
-	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending() && !HostMenusWanted()) || SlotROMResizeFilters[0] == 0)
+	if ((resize_pending_id == 0 && pending_desktop == DESKTOP_KEEP && !alert_volume_pending() && !ScrollPending() && !GuestDriveOpenPending() && !DiskEjectPending() && !ModernLookPending() && !HostMenusWanted() && !LowLaunchPending()) || SlotROMResizeFilters[0] == 0)
 		return;
 	if (resize_installed && ++resize_quiet_ticks < 120)
 		return;
@@ -1168,6 +1169,8 @@ void VideoGNEFilter(M68kRegisters *r)
 	if (id == 0)
 		return;
 	resize_pending_id = 0;
+	if (ReadMacInt16(0x15a) < 0x0750)		// SysVersion: older ones may not have the Display Manager
+		return;
 	monitor_desc *m = VideoMonitors[0];
 	uint16 apple_mode = pending_depth < 0 ? m->get_apple_mode() : m->depth_to_apple_mode((video_depth)pending_depth);
 	if (id == m->get_current_mode().resolution_id && apple_mode == m->get_apple_mode())

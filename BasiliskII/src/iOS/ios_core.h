@@ -34,6 +34,7 @@ extern void CoreSleep(void);
 extern bool CoreCancelSleep(void);
 extern bool CoreSleepAndWait(double seconds);	// Before the app ends. Returns false if it didn't work
 extern void CoreRemember(void);				// Only write the file, in case iPadOS ends the app
+extern void CoreRememberAgain(void);		// Every few seconds after that: if it has written to its disks since
 extern void CoreTurnOff(void);				// Pull the plug
 
 // Bring 'pixels' (x, red, green, blue in a 32-bit word) up to date with the old Mac's

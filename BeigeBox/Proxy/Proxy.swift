@@ -258,16 +258,72 @@ func httpURL(_ s: String) -> String {
 var maxPictures: Int { memoryMB > 0 && memoryMB < 32 ? 24 : Int.max }
 let maxRepeats = 3   // Of the same picture, on a Mac with such a limit
 
+// These take the same time for every page. A pattern with ".*?" can take minutes for a hostile one
+func removeSpans(_ s: String, from: String, to: String) -> String {
+	let ns = s as NSString
+	let out = NSMutableString()
+	var at = 0
+	while true {
+		let a = ns.range(of: from, options: .literal, range: NSRange(location: at, length: ns.length - at))
+		if a.location == NSNotFound { break }
+		let from = NSMaxRange(a)
+		let b = ns.range(of: to, options: .literal, range: NSRange(location: from, length: ns.length - from))
+		if b.location == NSNotFound { break }
+		out.append(ns.substring(with: NSRange(location: at, length: a.location - at)))
+		at = NSMaxRange(b)
+	}
+	out.append(ns.substring(from: at))
+	return out as String
+}
+
+func removeElements(_ s: String, _ name: String) -> String {
+	let ns = s as NSString
+	let out = NSMutableString()
+	let how: NSString.CompareOptions = [.caseInsensitive, .literal]
+	var kept = 0, at = 0
+	func find(_ what: String, _ from: Int) -> NSRange { ns.range(of: what, options: how, range: NSRange(location: from, length: ns.length - from)) }
+	func isWord(_ i: Int) -> Bool {
+		guard i < ns.length, let u = Unicode.Scalar(ns.character(at: i)) else { return false }
+		return CharacterSet.alphanumerics.contains(u) || u == "_"
+	}
+	while true {
+		let a = find("<" + name, at)
+		if a.location == NSNotFound { break }
+		at = NSMaxRange(a)
+		if isWord(at) { continue }
+		let tagEnd = find(">", at)
+		if tagEnd.location == NSNotFound { break }
+		var from = NSMaxRange(tagEnd), end = -1
+		while end < 0 {
+			let b = find("</" + name, from)
+			if b.location == NSNotFound { break }
+			from = NSMaxRange(b)
+			var i = from
+			while i < ns.length, let u = Unicode.Scalar(ns.character(at: i)), CharacterSet.whitespacesAndNewlines.contains(u) { i += 1 }
+			if i < ns.length && ns.character(at: i) == 62 { end = i + 1 }		// ">"
+		}
+		if end < 0 { break }			// Not closed, and neither are the ones after it
+		out.append(ns.substring(with: NSRange(location: kept, length: a.location - kept)))
+		kept = end
+		at = end
+	}
+	out.append(ns.substring(from: kept))
+	return out as String
+}
+
 func simplifyHTML(_ input: String, baseURL: String?) -> String {
-	var s = input
+	// Only up to the last tag: what follows can't match, and many "<" there would take ages
+	let end = input.range(of: ">", options: .backwards)?.upperBound ?? input.startIndex
+	let rest = String(input[end...])
+	var s = String(input[..<end])
 
 	// Remove what old browsers would show as text or can't use (Macproxy's TAGS_TO_STRIP and more)
-	s = replaceAll(s, "<!--.*?-->", "")
+	s = removeSpans(s, from: "<!--", to: "-->")
 	for t in ["script", "style", "svg", "template", "iframe", "object", "video", "audio", "canvas", "math", "noembed"] {
-		s = replaceAll(s, "<\(t)\\b[^>]*>.*?</\(t)\\s*>", "")
+		s = removeElements(s, t)
 	}
 	s = replaceAll(s, "<(link|source|track|embed)\\b[^>]*>", "")
-	s = replaceAll(s, "<meta\\b(?![^>]*http-equiv\\s*=\\s*[\"']?refresh)[^>]*>", "")
+	s = replaceAll(s, "<meta\\b(?![^<>]*http-equiv\\s*=\\s*[\"']?refresh)[^>]*>", "")
 	// Keep the content of these, drop the tags (Macproxy's TAGS_TO_UNWRAP)
 	s = replaceAll(s, "</?(noscript|picture)\\b[^>]*>", "")
 	s = replaceAll(s, "<!DOCTYPE[^>]*>", "")
@@ -319,7 +375,7 @@ func simplifyHTML(_ input: String, baseURL: String?) -> String {
 	s = replaceAll(s, "\\n\\s*\\n+", "\n")
 	s = replaceAll(s, "[ \\t]{2,}", " ")
 
-	s = fixEntities(s)
+	s = fixEntities(s + rest)
 
 	// Relative links must resolve against the page we really fetched (after redirects)
 	if let base = baseURL, s.range(of: "<base\\b", options: [.regularExpression, .caseInsensitive]) == nil {
@@ -371,7 +427,10 @@ func convertImage(_ data: Data, mime: String) -> Data? {
 		if let img = NSImage(data: data) {   // SVG and other formats AppKit knows
 			var rect = NSRect(origin: .zero, size: img.size)
 			if rect.width < 1 || rect.height < 1 { return nil }
-			if rect.width < 64 { rect.size = NSSize(width: rect.width * 2, height: rect.height * 2) }
+			// It says itself how large it is: don't draw it larger than it's shown
+		let fit = min(1.0, Double(maxImageWidth) / rect.width, Double(maxImageHeight) / rect.height)
+		rect.size = NSSize(width: max(1, rect.width * fit), height: max(1, rect.height * fit))
+		if rect.width < 64 { rect.size = NSSize(width: rect.width * 2, height: rect.height * 2) }
 			cg = img.cgImage(forProposedRect: &rect, context: nil, hints: nil)
 		}
 		#endif
@@ -502,6 +561,8 @@ final class HostSet {
 	func add(_ h: String) { lock.lock(); hosts.insert(h); lock.unlock() }
 }
 let httpOnlyHosts = HostSet()
+let badCertificateHosts = HostSet()		// Pages come the open way, but forms aren't sent that way
+let secureHosts = HostSet()				// Secure connections have worked: never the open way
 
 let session: URLSession = {
 	let c = URLSessionConfiguration.default
@@ -656,21 +717,28 @@ func handleProxy(_ fd: Int32, _ req: ClientRequest, _ url: URL) {
 		sendPage(fd, 400, errorPage(req.target, "The address is not valid."))
 		return
 	}
+	guard ["http", "https", "ftp"].contains(url.scheme?.lowercased() ?? "") else {
+		sendPage(fd, 400, errorPage(req.target, "Beige Box can't open this kind of address."))
+		return
+	}
+	let sends = req.method != "GET" && req.method != "HEAD"
 	// Try the secure version first unless the site only works without it
 	var candidates: [URL] = []
 	let isIP = host.allSatisfy { $0.isNumber || $0 == "." } || host == "localhost"
 	if url.scheme == "http" && !isIP && !httpOnlyHosts.contains(host),
+	   sends || !badCertificateHosts.contains(host),
 	   var c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
 		c.scheme = "https"
 		if c.port == 80 { c.port = nil }
 		if let u = c.url { candidates.append(u) }
 	}
-	candidates.append(url)
+	if candidates.isEmpty || !secureHosts.contains(host) { candidates.append(url) }
 
 	var ex: Exchange! = nil
 	for (i, u) in candidates.enumerated() {
 		log("\(req.method) \(u.absoluteString)")
 		ex = fetch(u, req, fd: fd, requestedURL: req.target)
+		if ex.response != nil && u.scheme == "https" { secureHosts.add(host) }
 		if ex.response != nil || ex.clientGone { break }
 		if let e = ex.error as? URLError, i == 0, candidates.count > 1,
 		   [.secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
@@ -678,8 +746,9 @@ func handleProxy(_ fd: Int32, _ req: ClientRequest, _ url: URL) {
 			.clientCertificateRejected, .timedOut, .networkConnectionLost].contains(e.code) {
 			// What's being sent (a form with a password, say) only goes the open way if the
 			// secure one doesn't exist at all, and never twice
-			if req.method != "GET" && req.method != "HEAD" && e.code != .cannotConnectToHost { break }
-			if e.code != .timedOut && e.code != .networkConnectionLost { httpOnlyHosts.add(host) }
+			if sends && e.code != .cannotConnectToHost { break }
+			if e.code == .cannotConnectToHost { httpOnlyHosts.add(host) }
+			else if e.code != .timedOut && e.code != .networkConnectionLost { badCertificateHosts.add(host) }
 			continue
 		}
 		break
@@ -786,6 +855,7 @@ func openListener() -> Int32 {
 
 #if !os(macOS)
 var appListener: Int32 = -1
+let appListenerLock = NSLock()
 
 // Each time an old Mac starts: iPadOS takes sockets away from an app that was asleep.
 // Main thread
@@ -793,6 +863,19 @@ var appListener: Int32 = -1
 public func proxyStart(_ memory: Int32) {
 	signal(SIGPIPE, SIG_IGN)
 	memoryMB = Int(memory)
+	appListenerLock.lock()
+	defer { appListenerLock.unlock() }
+	startAppListener()
+}
+
+@_cdecl("ProxyCheck")
+public func proxyCheck() {
+	appListenerLock.lock()
+	defer { appListenerLock.unlock() }
+	if appListener < 0 { startAppListener() }
+}
+
+private func startAppListener() {
 	if appListener >= 0 { shutdown(appListener, SHUT_RDWR); close(appListener) }
 	appListener = openListener()
 	let listener = appListener
@@ -806,6 +889,12 @@ public func proxyStart(_ memory: Int32) {
 			if fd >= 0 {
 				Thread.detachNewThread { handle(fd) }
 			} else if errno != EINTR && errno != ECONNABORTED {
+				appListenerLock.lock()
+				if appListener == listener {		// Not closed by startAppListener()
+					close(listener)
+					appListener = -1
+				}
+				appListenerLock.unlock()
 				return
 			}
 		}

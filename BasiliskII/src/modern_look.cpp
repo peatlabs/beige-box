@@ -31,7 +31,6 @@
 
 
 // Low memory
-static const uint32 CurrentA5 = 0x904;
 static const uint32 WMgrCPort = 0xd2c;
 
 // Offsets into a window record
@@ -148,10 +147,18 @@ static void get_memory(const M68kRegisters *caller)
 	if (r.a[0] == 0)
 		return;
 	const uint32 p = r.a[0];
-	static const uint16 make[] = {0x42a7, 0xa8d8, 0x241f, 0x4e75};	// NewRgn, to d2
-	for (int i = 0; i < 4; i++)
+	// The regions have to outlive the running program, so they go in the system's heap
+	static const uint16 make[] = {
+		0x2f38, 0x0118,				// move.l TheZone,-(sp)
+		0x21f8, 0x02a6, 0x0118,		// move.l SysZone,TheZone
+		0x42a7, 0xa8d8, 0x241f,		// NewRgn, to d2
+		0x21df, 0x0118,				// move.l (sp)+,TheZone
+		0x4e75						// rts
+	};
+	const int length = sizeof(make) / sizeof(make[0]);
+	for (int i = 0; i < length; i++)
 		WriteMacInt16(p + i * 2, make[i]);
-	FlushCodeCache(Mac2HostAddr(p), 8);
+	FlushCodeCache(Mac2HostAddr(p), sizeof(make));
 	uint32 *const regions[] = {&saved_clip, &corner, &shape, &desk_clip};
 	for (uint32 *region : regions) {
 		r = *caller;

@@ -905,16 +905,21 @@ void TimerState(SavedState &s)
 	s.part(FOURCC('T','I','M','E'));
 	std::vector<uint32> tasks;
 	std::vector<int64> left;			// Nanoseconds. Less than 0 = it's late
+	std::vector<uint32> owners;			// Three for each
 	tm_time_t t;
 	timer_current_time(t);
 	const int64 now = nanoseconds(t);
 	for (TMDesc *d = tmDescList; d; d = d->next) {
 		tasks.push_back(d->task);
 		left.push_back(nanoseconds(d->wakeup) - now);
+		owners.push_back(d->owner_ref);
+		owners.push_back(d->owner_ref ? d->owner_file : 0);
+		owners.push_back(d->owner_ref ? d->owner_volume : 0);
 	}
 	s.list(tasks);
 	s.list(left);
-	if (!s.loading || !s.ok || left.size() != tasks.size())
+	s.list(owners);
+	if (!s.loading || !s.ok || left.size() != tasks.size() || owners.size() != 3 * tasks.size())
 		return;
 
 	pthread_mutex_lock(&wakeup_time_mutex);
@@ -924,7 +929,9 @@ void TimerState(SavedState &s)
 		TMDesc *d = new TMDesc;
 		const int64 wakeup = std::max<int64>(now + left[i], 0);
 		d->task = tasks[i];
-		d->owner_ref = 0;
+		d->owner_ref = owners[3 * i];
+		d->owner_file = owners[3 * i + 1];
+		d->owner_volume = owners[3 * i + 2];
 		d->wakeup.tv_sec = wakeup / 1000000000;
 		d->wakeup.tv_nsec = wakeup % 1000000000;
 		d->next = tmDescList;

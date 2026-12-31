@@ -73,6 +73,7 @@
 @end
 
 extern void StartMachine(Machine *machine);
+extern "C" void ProxyCheck(void);			// Start it again if it has ended
 extern "C" void ProxyStart(int memory);	// The web proxy for the old Mac's browsers, in ../Proxy. MB of the old Mac
 
 @interface ScreenViewController : UIViewController

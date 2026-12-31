@@ -169,13 +169,18 @@ void AppMacEnded(CoreEnd how, const char *error)
 @property (strong, nonatomic) UIWindow *window;
 @end
 
-@implementation SceneDelegate
+@implementation SceneDelegate {
+	NSTimer *_remember;
+}
 
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options
 {
 	self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
 	main_window = self.window;
-	show_launcher();
+	if (Machine.running)				// iPadOS closed the window, but not the app
+		main_window.rootViewController = [ScreenViewController new];
+	else
+		show_launcher();
 	[self.window makeKeyAndVisible];
 #ifdef BEIGEBOX_SPEED_TEST
 	if (getenv("BEIGEBOX_START_UP"))	// To start it up many times
@@ -190,6 +195,25 @@ void AppMacEnded(CoreEnd how, const char *error)
 	CoreRemember();
 	if ([self.window.rootViewController isKindOfClass:ScreenViewController.class])
 		[(ScreenViewController *)self.window.rootViewController keepPicture];
+	[_remember invalidate];
+	_remember = [NSTimer scheduledTimerWithTimeInterval:20 repeats:YES block:^(NSTimer *) {
+		if (Machine.running)
+			CoreRememberAgain();
+	}];
+}
+
+- (void)sceneWillEnterForeground:(UIScene *)scene
+{
+	[_remember invalidate];
+	_remember = nil;
+}
+
+- (void)sceneDidBecomeActive:(UIScene *)scene
+{
+	if (Machine.running == nil)
+		return;
+	CoreSoundResume();					// Not every interruption says when it's over
+	ProxyCheck();						// iPadOS takes sockets away from an app that was asleep
 }
 
 @end

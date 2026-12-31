@@ -822,7 +822,7 @@ static const CGFloat DRAG_DISTANCE = 10;		// What's held stays where it is until
 			[self followFinger:_fingers[0]];
 			break;
 		case HOLDING:
-			if (_dragging)
+			if (_dragging && _touch)
 				[self followFinger:_touch];
 			break;
 		case TWO:

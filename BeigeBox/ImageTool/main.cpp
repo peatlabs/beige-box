@@ -393,7 +393,10 @@ static Bytes unpack_ndif(const Bytes &map, const Bytes &data)
 		if (type == BLOCK_ZERO || from == to)
 			continue;
 		size_t size = (to - from) * 512;
-		Bytes block = part(data, base + be(map, e + 4), be(map, e + 8));
+		const uint64_t packed = be(map, e + 8);
+		if (packed > 2 * size + 1024)		// Copying more would only take time
+			throw Failure(DAMAGED);
+		Bytes block = part(data, base + be(map, e + 4), packed);
 		if (type == BLOCK_ADC)
 			block = unpack_adc(block, size);
 		else if (type == BLOCK_SHRINKWRAP)

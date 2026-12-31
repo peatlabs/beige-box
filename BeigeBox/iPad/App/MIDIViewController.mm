@@ -36,6 +36,7 @@
 {
 	[super viewWillAppear:animated];
 	__weak MIDIViewController *weak = self;		// Devices come and go
+	[_timer invalidate];
 	_timer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *) { [weak look]; }];
 }
 

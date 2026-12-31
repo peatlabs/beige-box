@@ -75,6 +75,7 @@ extern void DiskSetWantedCallback(void (*callback)(const std::string &text, cons
 extern bool DiskEjectPending(void);
 extern void DiskEjectFilter(void);		// Called by our GetNextEvent filter
 
+extern std::string DiskImageMoved(void);	// One that the old Mac uses, but whose path has another file now, or none
 extern std::vector<std::string> DiskImagesInUse(void);	// Also those that are only in a drive. The old Mac's thread
 extern void DiskGuestReset(void);		// The old Mac restarted
 extern void DiskSetInsertFailedCallback(void (*callback)(const char *path, bool read_only, const char *reason));

@@ -51,6 +51,7 @@ enum { SECTION_ADD, SECTION_DISKS, SECTION_ELSEWHERE, SECTIONS };
 {
 	[super viewWillAppear:animated];
 	__weak DisksViewController *weak = self;	// Disks come and go in the old Mac
+	[_timer invalidate];
 	_timer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *) { [weak look]; }];
 }
 

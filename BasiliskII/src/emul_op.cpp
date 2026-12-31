@@ -37,6 +37,9 @@
 #include "timer.h"
 #include "clip.h"
 #include "serial.h"
+#ifdef HAVE_FRAMEWORK_COREMIDI
+#include "midi_monitor.h"
+#endif
 #include "sony.h"
 #include "disk.h"
 #include "cdrom.h"
@@ -99,6 +102,9 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 			VideoGuestReset();
 			ScrollReset();
 			SCCReset();
+#ifdef HAVE_FRAMEWORK_COREMIDI
+			MIDIPanic();		// Beige Box: end the notes that are on
+#endif
 			VIAReset();
 			LowLaunchReset();
 			ModernLookReset();

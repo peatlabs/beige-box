@@ -898,6 +898,8 @@ bool InstallSlotROM(void)
 
 	// Copy slot ROM to Mac ROM
 	slot_rom_size = p;
+	if (p > sizeof(srom))
+		abort();						// Make srom[] larger
 	memcpy(ROMBaseHost + ROMSize - slot_rom_size, srom, slot_rom_size);
 	for (int i = 0; i < GNE_FILTERS; i++)
 		SlotROMResizeFilters[i] = ROMBaseMac + ROMSize - slot_rom_size + resizeFilters + i * 8;

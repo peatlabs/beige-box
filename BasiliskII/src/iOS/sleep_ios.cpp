@@ -22,6 +22,8 @@
 #include "cpu_emulation.h"
 #include "cdrom.h"
 #include "disk.h"
+#include <mutex>
+
 #include "main.h"
 #include "prefs.h"
 #include "ios_core.h"
@@ -29,7 +31,7 @@
 #include "sleep_ios.h"
 
 static const uint32 SLEEP_FILE = FOURCC('B','B','z','z');
-static const uint32 SLEEP_VERSION = 2;		// To be changed with everything in saved_state.h
+static const uint32 SLEEP_VERSION = 3;		// To be changed with everything in saved_state.h
 
 struct disk_stamp {
 	std::string name;			// See SleepShortPath()
@@ -40,6 +42,8 @@ enum {NOTHING, SLEEP, REMEMBER, TURN_OFF};
 static std::atomic<int> request(NOTHING);
 volatile bool SleepWanted = false;
 static std::string sleep_path;
+static std::mutex remembered_lock;
+static std::vector<disk_stamp> remembered;	// The disks when its memory was last written
 static bool slept = false;
 static dispatch_queue_t files(void)			// So that they are written and deleted in order
 {
@@ -234,6 +238,14 @@ void SleepNow(bool outermost)
 	if (what == TURN_OFF)
 		QuitEmulator();
 
+	// The stamps below have to be of the files that it really uses
+	const std::string moved = DiskImageMoved();
+	if (!moved.empty()) {
+		if (what == SLEEP)
+			AppSleepFailed(("Its disk “" + moved.substr(moved.rfind('/') + 1) + "” was moved, deleted or replaced while it was running. "
+				"Put it back, or shut the old Mac down in its Special menu. If the disk was deleted, copy what you need to the shared folder first.").c_str());
+		return;
+	}
 	std::vector<disk_stamp> disks;
 	bool ok = true;
 	for (const std::string &path : disk_paths()) {
@@ -258,6 +270,10 @@ void SleepNow(bool outermost)
 	if (what == REMEMBER) {
 		SerialGoOn();
 		const std::string path = sleep_path;
+		{
+			std::lock_guard<std::mutex> l(remembered_lock);
+			remembered = disks;
+		}
 		if (ok)
 			dispatch_async(files(), ^{ write_file(path, s.data); });
 		return;
@@ -289,8 +305,47 @@ static void ask_for(int what)
 }
 
 void CoreSleep(void) { ask_for(SLEEP); }
-void CoreRemember(void) { ask_for(REMEMBER); }
 void CoreTurnOff(void) { ask_for(TURN_OFF); }
+
+// Not instead of something that it's still being asked for
+void CoreRemember(void)
+{
+	CoreUse use;
+	int what = NOTHING;
+	if (!use.ok || !request.compare_exchange_strong(what, REMEMBER))
+		return;
+	SleepWanted = true;
+	TriggerInterrupt();
+}
+
+static bool same_stamps(const std::vector<disk_stamp> &a, const std::vector<disk_stamp> &b)
+{
+	bool same = a.size() == b.size();
+	for (size_t i = 0; same && i < a.size(); i++)
+		same = a[i].size == b[i].size && a[i].seconds == b[i].seconds && a[i].nanoseconds == b[i].nanoseconds;
+	return same;
+}
+
+// The old Mac goes on while music plays, for example. Once it writes to a disk, what was
+// remembered doesn't fit any more. Wait until it's done writing
+void CoreRememberAgain(void)
+{
+	static std::vector<disk_stamp> before;
+	std::vector<disk_stamp> last, now;
+	{
+		std::lock_guard<std::mutex> l(remembered_lock);
+		last = remembered;
+	}
+	for (const disk_stamp &d : last) {
+		disk_stamp n;
+		if (!get_stamp(SleepFullPath(d.name), n))
+			return;
+		now.push_back(n);
+	}
+	if (!same_stamps(now, last) && same_stamps(now, before))
+		CoreRemember();
+	before = now;
+}
 
 bool CoreCancelSleep(void)
 {

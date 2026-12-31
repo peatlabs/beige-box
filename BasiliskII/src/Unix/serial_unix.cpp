@@ -179,13 +179,11 @@ private:
 	pthread_attr_t thread_attr;			// Input/output thread attributes
 
 	bool input_thread_active;			// Flag: Input thread installed
-	volatile bool input_thread_cancel;	// Flag: Cancel input thread
 	pthread_t input_thread;				// Data input thread
 	sem_t input_signal;					// Signal for input thread: execute command
 	uint32 input_pb;					// Command parameter for input thread
 
 	bool output_thread_active;			// Flag: Output thread installed
-	volatile bool output_thread_cancel;	// Flag: Cancel output thread
 	pthread_t output_thread;			// Data output thread
 	sem_t output_signal;				// Signal for output thread: execute command
 	uint32 output_pb;					// Command parameter for output thread
@@ -220,6 +218,7 @@ void SerialInit(void)
 
 void SerialExit(void)
 {
+	MIDIPanic();		// Nothing else will end the notes that are on
 	delete (XSERDPort *)the_serd_port[0];
 	delete (XSERDPort *)the_serd_port[1];
 }
@@ -459,8 +458,6 @@ bool XSERDPort::start_workers(void)
 		fcntl(wake_pipe[i], F_SETFD, FD_CLOEXEC);
 	}
 
-	input_thread_cancel = false;
-	output_thread_cancel = false;
 	if (sem_init(&input_signal, 0, 0) == 0) {
 		input_thread_active = (pthread_create(&input_thread, &thread_attr, input_func, this) == 0);
 		if (!input_thread_active)
@@ -992,7 +989,7 @@ bool XSERDPort::wait_for_io(short events)
 void *XSERDPort::input_func(void *arg)
 {
 	XSERDPort *s = (XSERDPort *)arg;
-	while (!s->input_thread_cancel) {
+	for (;;) {
 
 		// Wait for commands
 		while (sem_wait(&s->input_signal) < 0 && errno == EINTR)
@@ -1020,6 +1017,13 @@ void *XSERDPort::input_func(void *arg)
 					actual = 0;
 					if (!s->wait_for_io(POLLIN))
 						break;
+					continue;
+				}
+				if (s->protocol == serial && (actual == 0 || errno == ENXIO || errno == EIO || errno == ENODEV)) {
+					// The adapter was unplugged. Like a cable that's pulled out, it's just silent
+					actual = 0;
+					struct pollfd wake = {s->wake_pipe[0], POLLIN, 0};
+					poll(&wake, 1, 100);
 					continue;
 				}
 				if (actual <= 0)
@@ -1088,7 +1092,7 @@ void *XSERDPort::input_func(void *arg)
 void *XSERDPort::output_func(void *arg)
 {
 	XSERDPort *s = (XSERDPort *)arg;
-	while (!s->output_thread_cancel) {
+	for (;;) {
 
 		// Wait for commands
 		while (sem_wait(&s->output_signal) < 0 && errno == EINTR)
