@@ -1174,7 +1174,8 @@ const CGFloat HEADER_HEIGHT = 32;
 		keyboard.state = me && !me->_keyboard.hidden ? UIMenuElementStateOn : UIMenuElementStateOff;
 		UIAction *trackpad = item(@"Touch Works Like a Trackpad", @"hand.point.up.left", ^{ [weak toggleTrackpad]; });
 		trackpad.state = TouchIsTrackpad() ? UIMenuElementStateOn : UIMenuElementStateOff;
-		done(@[keyboard, trackpad]);
+		done(@[keyboard, trackpad, [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[
+			item(@"Send Command-Q", @"command", ^{ [weak sendQuit]; })]]]);
 	}];
 	UIDeferredMenuElement *disks = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^done)(NSArray<UIMenuElement *> *)) {
 		Machine *m = Machine.running;
@@ -1291,6 +1292,12 @@ const CGFloat HEADER_HEIGHT = 32;
 - (void)toggleTrackpad
 {
 	[NSUserDefaults.standardUserDefaults setBool:!TouchIsTrackpad() forKey:TRACKPAD_KEY];
+}
+
+// iPadOS keeps Command-Q for itself and quits Beige Box, and some HyperCard stacks have no menu to quit from
+- (void)sendQuit
+{
+	[_screen tap:0x14 flags:UIKeyModifierCommand];
 }
 
 - (void)validateCommand:(UICommand *)command

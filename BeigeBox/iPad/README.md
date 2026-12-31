@@ -68,6 +68,8 @@ back to your old Macs. Tap it there to go on, even after the iPad has restarted.
   putting it under your finger, for small things. A tap then clicks where the pointer is.
 - The keyboard button (or "On-Screen Keyboard" in the Input menu) shows a Mac keyboard. Shift, Control,
   Option and Command stay down for the next key or click; tap one twice to lock it.
+- Command-Q on a real keyboard quits Beige Box, because iPadOS keeps it for itself. "Send Command-Q"
+  in the Input menu quits the old Mac's program instead.
 
 ## Pinch to zoom
 

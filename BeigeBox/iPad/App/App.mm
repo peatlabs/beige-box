@@ -153,6 +153,7 @@ void AppMacEnded(CoreEnd how, const char *error)
 	UIMenu *menu = [UIMenu menuWithTitle:@"Old Mac" children:@[
 		[UICommand commandWithTitle:@"On-Screen Keyboard" image:nil action:@selector(toggleKeyboard) propertyList:nil],
 		[UICommand commandWithTitle:@"Touch Works Like a Trackpad" image:nil action:@selector(toggleTrackpad) propertyList:nil],
+		[UICommand commandWithTitle:@"Send Command-Q" image:nil action:@selector(sendQuit) propertyList:nil],
 		[UICommand commandWithTitle:@"MIDI Connections…" image:nil action:@selector(showMIDI) propertyList:nil],
 		[UICommand commandWithTitle:@"Stop All MIDI Notes" image:nil action:@selector(stopNotes) propertyList:nil],
 		[UICommand commandWithTitle:@"Sleep" image:nil action:@selector(putToSleep) propertyList:nil],

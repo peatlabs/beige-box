@@ -80,6 +80,7 @@ extern "C" void ProxyStart(int memory);	// The web proxy for the old Mac's brows
 - (void)showMIDI;
 - (void)toggleTrackpad;
 - (void)toggleKeyboard;
+- (void)sendQuit;
 - (void)putToSleep;
 - (void)shutDown;
 - (void)turnOff;
