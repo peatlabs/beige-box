@@ -14,6 +14,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <atomic>
+#include <mutex>
 #include <string>
 
 #include "cpu_emulation.h"
@@ -74,6 +75,127 @@ std::vector<CoreDisk> CoreDisks(void)
 	return disks;
 }
 
+/*
+ *  Boxes in title bars. They are too small for a finger
+ */
+
+struct mac_box {
+	int top, left, bottom, right;
+	bool has(int x, int y) const {return y >= top && y < bottom && x >= left && x < right;}
+};
+struct title_bar {
+	mac_box all;						// Of the window
+	int bottom;							// Its contents start there
+	bool active, can_close, can_zoom;
+};
+static std::vector<title_bar> title_bars;	// From front to back
+static bool has_collapse_box = false;	// Mac OS 8
+static std::atomic<bool> menu_open(false);
+static std::mutex title_lock;
+
+static uint32 pointer_at(uint32 addr)
+{
+#ifdef SHEEPSHAVER
+	const uint32 ram = RAMBase;
+#else
+	const uint32 ram = RAMBaseMac;
+#endif
+	const uint32 p = ReadMacInt32(addr);
+	return p && !(p & 1) && p >= ram && p < ram + RAMSize - 256 ? p : 0;
+}
+
+static mac_box region_box(uint32 addr)	// Of a handle to a region there
+{
+	const uint32 handle = pointer_at(addr), r = handle ? pointer_at(handle) : 0;
+	if (r == 0)
+		return {0, 0, 0, 0};
+	return {(int16)ReadMacInt16(r + 2), (int16)ReadMacInt16(r + 4), (int16)ReadMacInt16(r + 6), (int16)ReadMacInt16(r + 8)};
+}
+
+static void look_for_title_bars(void)
+{
+	menu_open = ReadMacInt16(0xa26) != 0;	// TheMenu: it's highlighted
+	std::vector<title_bar> list;
+	bool any_active = false;
+	uint32 w = pointer_at(0x9d6);		// WindowList
+	for (int n = 0; w && n < 100; w = pointer_at(w + 144), n++) {
+		if (!ReadMacInt8(w + 110))		// Not visible
+			continue;
+		title_bar t = {region_box(w + 114), region_box(w + 118).top, ReadMacInt8(w + 111) != 0, ReadMacInt8(w + 112) != 0, ReadMacInt8(w + 113) != 0};
+		if (t.bottom <= t.all.top && t.all.bottom - t.all.top <= 30)
+			t.bottom = t.all.bottom;	// Collapsed
+		any_active |= t.active && t.bottom > t.all.top;
+		list.push_back(t);
+	}
+	if (!list.empty() && !any_active)
+		return;							// Another program has its turn, or the system with its list of programs
+	std::lock_guard<std::mutex> lock(title_lock);
+	title_bars.swap(list);
+	has_collapse_box = ReadMacInt16(0x15a) >= 0x800;	// SysVersion
+}
+
+// Some themes have a red, a yellow and a green button on the left, like Mac OS X. The pointer may
+// cover part of them
+static bool has_light(int x, int y, bool red, bool green)
+{
+	int n = 0;
+	for (int dy = -5; dy <= 5; dy++)
+		for (int dx = -5; dx <= 5; dx++) {
+			const uint32_t c = CorePixel(x + dx, y + dy);
+			const int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+			n += (red ? r > b + 80 : r < g) && (green ? g > b + 80 : g + 80 < r);
+		}
+	return n >= 25;
+}
+
+bool CoreTitleBox(int &x, int &y, int reach)
+{
+	if (menu_open)
+		return false;
+	std::lock_guard<std::mutex> lock(title_lock);
+	int best = reach + 1, best_x = 0, best_y = 0;
+	for (size_t i = 0; i < title_bars.size(); i++) {
+		const title_bar &t = title_bars[i];
+		const int height = t.bottom - t.all.top;
+		if (!t.active || height < 10 || height > 30)
+			continue;
+		if (y >= t.bottom + reach / 3)	// That's rather for something in the window
+			continue;
+		const int by = t.all.top + (height - 1) / 2;
+		int boxes[3], n = 0;
+		if (has_collapse_box && has_light(t.all.left + 34, by, true, true)) {
+			for (int i = 0; i < 3; i++)
+				if (i == 1 || has_light(t.all.left + 14 + 20 * i, by, i == 0, i == 2))
+					boxes[n++] = t.all.left + 14 + 20 * i;
+		} else {
+			if (t.can_close)
+				boxes[n++] = t.all.left + (has_collapse_box ? 10 : 14);
+			if (has_collapse_box)
+				boxes[n++] = t.all.right - 12;
+			if (t.can_zoom)
+				boxes[n++] = t.all.right - (has_collapse_box ? 28 : 15);
+		}
+		for (int b = 0; b < n; b++) {
+			const int far = std::max(abs(boxes[b] - x), abs(by - y));
+			if (far >= best)
+				continue;
+			bool covered = false;
+			for (size_t j = 0; j < i; j++)
+				covered |= title_bars[j].all.has(boxes[b], by) || title_bars[j].all.has(x, y);
+			if (!covered) {
+				best = far;
+				best_x = boxes[b];
+				best_y = by;
+			}
+		}
+	}
+	if (best > reach)
+		return false;
+	x = best_x;
+	y = best_y;
+	return true;
+}
+
 // Its pointer's picture is at $844
 static std::atomic<bool> shows_arrow(false);
 
@@ -84,6 +206,7 @@ void ArrowTick(void)				// 60 times a second, in the old Mac's thread
 	for (int i = 0; i < 5; i++)
 		same = same && ReadMacInt16(0x846 + 2 * i) == arrow[i];
 	shows_arrow = same;
+	look_for_title_bars();
 }
 
 bool CoreShowsArrow(void) { return shows_arrow; }

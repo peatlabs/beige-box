@@ -465,6 +465,17 @@ static const CFTimeInterval PENCIL_DELAY = 0.02;	// Its pointer jumps at once (s
 		CoreKey(MAC_SPACE, false);
 }
 
+// A tap close to a box in a title bar is meant for the box. In the view's points
+- (BOOL)aimAtTitleBox:(CGFloat)reach
+{
+	const CGFloat scale = _picture.frame.size.width > 0 ? _width / _picture.frame.size.width : 1;
+	int x = (int)_pointer.x, y = (int)_pointer.y;
+	if (!CoreShowsArrow() || !CoreTitleBox(x, y, (int)(reach * scale)))
+		return NO;
+	[self movePointer:CGPointMake(x, y)];
+	return YES;
+}
+
 static bool IsPencil(UITouch *t)
 {
 	return t.type == UITouchTypePencil;
@@ -611,12 +622,15 @@ static bool IsPencil(UITouch *t)
 
 static const CFTimeInterval PALM_TIME = 0.5;	// After the Pencil, a touch is probably the hand
 static const CFTimeInterval PENCIL_END = 0.03;	// Programs need a few samples of the last point
+static const CFTimeInterval HOVER_GAP = 0.15;
 static const CFTimeInterval PENCIL_GAP = 0.04;	// The old Mac ignores a click right after another
 
 // Where the old Mac shows its arrow, the Pencil doesn't draw. A tap often slides a little there, and
 // would move icons, so they wait until the Pencil has gone further, less far once it isn't a tap any more
-static const CFTimeInterval PENCIL_HOLD_TIME = 0.5;
+static const CFTimeInterval PENCIL_HOLD_TIME = 0.4;
 static const CGFloat PENCIL_QUICK_DISTANCE = 18, PENCIL_DRAG_DISTANCE = 6;
+
+static const CGFloat PENCIL_REACH = 10;			// To a box in a title bar
 
 static const CFTimeInterval DOUBLE_TAP_TIME = 0.5;
 static const CGFloat DOUBLE_TAP_DISTANCE = 25;	// The old Mac wants both clicks in nearly the same place
@@ -644,12 +658,15 @@ static CGFloat distance(CGPoint a, CGPoint b)
 	_clicks++;
 	_began = CACurrentMediaTime();
 	_start = _anchor = [pencil preciseLocationInView:self];
+	CorePressure(0);				// First, as a pen's pointer jumps at once
 	[self pointAt:_start];
 	_steady = CoreShowsArrow() && !CoreCanDragPicture((int)_pointer.x, (int)_pointer.y);
 	_moved = !_steady;
 	if (_steady && _began - _tapped_at < DOUBLE_TAP_TIME && distance(_start, _tapped) < DOUBLE_TAP_DISTANCE)
 		_anchor = _tapped;
 	[self pointAt:_anchor];
+	if (_steady)
+		[self aimAtTitleBox:PENCIL_REACH];
 	[self followPencil:pencil];
 	const CFTimeInterval wait = _released_at + PENCIL_GAP - CACurrentMediaTime();
 	if (wait <= 0) {
@@ -699,7 +716,8 @@ static CGFloat distance(CGPoint a, CGPoint b)
 
 - (void)hoverPencil:(UIHoverGestureRecognizer *)g
 {
-	if (_touch || _pressed || (g.state != UIGestureRecognizerStateBegan && g.state != UIGestureRecognizerStateChanged))
+	// Programs may look where the pointer is a little after a tap
+	if (_touch || _pressed || CACurrentMediaTime() - _released_at < HOVER_GAP || (g.state != UIGestureRecognizerStateBegan && g.state != UIGestureRecognizerStateChanged))
 		return;
 	_pencil_at = CACurrentMediaTime();
 	CorePressure(0);
@@ -716,7 +734,8 @@ static CGFloat distance(CGPoint a, CGPoint b)
  *  finger moves. That's better for small things, which a finger hides.
  */
 
-static const CFTimeInterval HOLD_TIME = 0.6;
+static const CFTimeInterval HOLD_TIME = 0.45;
+static const CGFloat FINGER_REACH = 22;			// To a box in a title bar
 static const CGFloat SLIDE_DISTANCE = 8;		// A finger never stays quite still
 static const CFTimeInterval QUICK_TIME = 0.25;	// A quick tap slides more
 static const CGFloat QUICK_DISTANCE = 20;
@@ -885,7 +904,9 @@ static const CGFloat DRAG_DISTANCE = 10;		// What's held stays where it is until
 	if (!cancelled && _gesture == WAITING) {
 		_tapped = _anchor;
 		_tapped_at = now;
-		[self click:0 at:_began + CLICK_DELAY];
+		// Not before this, as holding there drags the window
+		const BOOL aimed = !TouchIsTrackpad() && [self aimAtTitleBox:FINGER_REACH];
+		[self click:0 at:(aimed ? now : _began) + CLICK_DELAY];
 	} else if (!cancelled && _gesture == TWO && now - _began < 0.5)
 		[self click:1 at:_began + CLICK_DELAY];
 	_gesture = NOTHING;

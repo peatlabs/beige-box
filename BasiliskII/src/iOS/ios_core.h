@@ -45,6 +45,8 @@ extern void CoreTurnOff(void);				// Pull the plug
 // until the next call.
 extern bool CoreScreen(const uint32_t *&pixels, int &width, int &height);
 
+extern uint32_t CorePixel(int x, int y);	// As CoreScreen() saw it last. 0 outside
+
 // The host's pointer, keyboard and trackpad. Mac key codes
 extern void CorePointerMoved(int x, int y);
 extern void CoreButton(int button, bool down);
@@ -59,6 +61,10 @@ extern void CoreZoom(bool in);
 extern void ArrowTick(void);
 extern bool CoreShowsArrow(void);			// Is its pointer the arrow, and not a brush or the like?
 extern bool CoreCanDragPicture(int x, int y);	// Is that where holding Space gets Photoshop's hand tool?
+
+// The box in a title bar (to close, zoom or collapse the window) that's nearest to a place, no further
+// away than 'reach'. Moves x and y to its middle. False if there's none
+extern bool CoreTitleBox(int &x, int &y, int reach);
 
 // Disk images can come and go while the old Mac runs. It takes about a second; AppWarning() if it
 // doesn't work. Names are in the old Mac's characters (MacRoman)

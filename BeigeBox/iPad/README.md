@@ -59,6 +59,8 @@ back to your old Macs. Tap it there to go on, even after the iPad has restarted.
 ## Without a trackpad
 
 - Tap to click, tap twice to double-click.
+- A tap near the close box, zoom box or collapse box of the window in front counts as a tap on it, also
+  with the Pencil.
 - Slide to move the pointer without clicking.
 - Hold until the blue ring appears, then slide to drag. A small slide doesn't move anything yet, so
   icons stay where they are when you tap twice.

@@ -141,6 +141,14 @@ bool CoreScreen(const uint32_t *&out, int &width, int &height)
 	return changed;
 }
 
+uint32_t CorePixel(int x, int y)
+{
+	pthread_mutex_lock(&screen_lock);
+	const uint32_t c = mode_valid && x >= 0 && y >= 0 && x < (int)mode.x && y < (int)mode.y ? pixels[y * mode.x + x] : 0;
+	pthread_mutex_unlock(&screen_lock);
+	return c;
+}
+
 
 /*
  *  Initialization

@@ -46,6 +46,7 @@
 	F(void, CoreZoom, (bool in), (in)) \
 	F(bool, CoreShowsArrow, (void), ()) \
 	F(bool, CoreCanDragPicture, (int x, int y), (x, y)) \
+	F(bool, CoreTitleBox, (int &x, int &y, int reach), (x, y, reach)) \
 	F(std::vector<CoreDisk>, CoreDisks, (void), ()) \
 	F(void, CoreInsertDisk, (const char *path, bool read_only), (path, read_only)) \
 	F(void, CoreEjectDisk, (const char *path), (path)) \

@@ -351,7 +351,9 @@ void ADBInterrupt(void)
 		return;
 	uint32 tmp_data = adb_base + 0x163;	// Temporary storage for faked ADB data
 
-	// Get mouse state
+	// Get mouse state. What the button does after this waits for the next time, as the mouse
+	// may have been moved just before that
+	const unsigned int button_end_ptr = button_write_ptr;
 	B2_lock_mutex(mouse_lock);
 	int mx = mouse_x;
 	int my = mouse_y;
@@ -435,8 +437,16 @@ void ADBInterrupt(void)
 			old_mouse_y = my;
 		}
 
+#ifdef BEIGEBOX_TABLET
+		// A click is where Mouse is, and that usually follows only at the next tick
+		if (button_read_ptr != button_end_ptr && !(button_buffer[button_read_ptr] & 0x80)) {
+			WriteMacInt16(0x830, my);
+			WriteMacInt16(0x832, mx);
+		}
+#endif
+
         // O2S: Process accumulated button events
-        while (button_read_ptr != button_write_ptr) {
+        while (button_read_ptr != button_end_ptr) {
             // Read button event
             uint8 button = button_buffer[button_read_ptr];
             button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
