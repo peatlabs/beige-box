@@ -378,5 +378,23 @@ void CheckLoad(uint32 type, int16 id, uint8 *p, uint32 size)
 			FlushCodeCache(p + base + 4, 8);
 			D(bug("  patch 1 applied\n"));
 		}
+
+	} else if (type == FOURCC('P','R','O','C') && id == 1) {
+		D(bug(" PROC 1 found\n"));
+
+		// OMS's Modem/Printer driver: when its send buffer is full, it waits for room
+		// by counting loops, which takes an emulated CPU a few milliseconds at most. If
+		// this computer is busy just then, OMS reports a MIDI transmission problem and
+		// turns the port off in the middle of a SysEx message. Wait longer (OMS 2.3.8)
+		static const uint8 dat[] = {0x30, 0x2a, 0x00, 0x1e, 0xe7, 0x80, 0xb4, 0x69, 0x00, 0x02, 0x66, 0x06, 0x53, 0x80, 0x66, 0xf6};
+		base = find_rsrc_data(p, size, dat, sizeof(dat));
+		if (base) {
+			p16 = (uint16 *)(p + base);
+			*p16++ = htons(0x203c);		// move.l	#$04000000,d0
+			*p16++ = htons(0x0400);
+			*p16 = htons(0x0000);
+			FlushCodeCache(p + base, 6);
+			D(bug("  patch 1 applied\n"));
+		}
 	}
 }

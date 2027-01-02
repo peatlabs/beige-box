@@ -225,19 +225,32 @@ int16 SerialClose(uint32 pb, uint32 dce, int port)
 
 
 /*
- *  Serial interrupt - Prime command completed, activate deferred tasks to call IODone
+ *  Serial interrupt - Prime command completed, call IODone (for a read, as a deferred task)
  */
+
+// Call IODone for a write at once, at the interrupt level of the real serial chip
+static void write_complete(SERDPort *p)
+{
+	p->write_pending = p->write_done = false;
+	const int level = Get68kInterruptLevel();
+	if (level < 4)
+		Set68kInterruptLevel(4);
+	M68kRegisters r;
+	memset(&r, 0, sizeof(r));
+	r.a[1] = p->output_dt + serdtResult;
+	Execute68k(p->output_dt + serdtCode, &r);
+	Set68kInterruptLevel(level);
+}
 
 static void serial_irq(SERDPort *p)
 {
 	if (p->is_open) {
+		// Not as a deferred task: one that is running or ahead in the queue may wait for this
+		if (p->write_pending && p->write_done)
+			write_complete(p);
 		if (p->read_pending && p->read_done) {
 			EnqueueMac(p->input_dt, 0xd92);
 			p->read_pending = p->read_done = false;
-		}
-		if (p->write_pending && p->write_done) {
-			EnqueueMac(p->output_dt, 0xd92);
-			p->write_pending = p->write_done = false;
 		}
 	}
 }
@@ -248,4 +261,27 @@ void SerialInterrupt(void)
 
 	serial_irq(the_serd_port[0]);
 	serial_irq(the_serd_port[1]);
+}
+
+
+/*
+ *  An interrupt is held off by another one. The real serial chip interrupts at level 4,
+ *  so routines at a lower level can wait for a write to finish (OMS does, when its buffer
+ *  is full and a program sends from its receive routine). Returns true if 68k code ran.
+ */
+
+bool SerialWriteHeldOff(void)
+{
+	const int level = Get68kInterruptLevel();
+	if (level < 1 || level > 3)
+		return false;
+	bool ran = false;
+	for (int i = 0; i < 2; i++) {
+		SERDPort *p = the_serd_port[i];
+		if (p && p->is_open && p->write_pending && p->write_done) {
+			write_complete(p);
+			ran = true;
+		}
+	}
+	return ran;
 }

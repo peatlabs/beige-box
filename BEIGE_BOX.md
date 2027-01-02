@@ -50,7 +50,8 @@ see *Power Macs*):
 | Apps that use the Serial Driver instead of the chip | Bridged too (not widely tested) |
 | Real serial devices through a USB serial adapter | Deluxe Music plays an Alesis QSR through an FTDI adapter; input from a synth not yet tried |
 | MIDI Manager 2.0.2 | PatchBay and EZVision open with it; put Apple's MIDI Driver loose in the System Folder, not in Extensions |
-| OMS, FreeMIDI | Not tested yet |
+| OMS 2.3.8 | Alesis Sound Bridge sends sound cards through it, on the printer port. Tick the port in OMS MIDI Setup; if nothing is sent after that, open that window once more and click OK |
+| FreeMIDI | Not tested yet |
 | Mac OS 8.x | Not tested yet |
 
 ### How it works

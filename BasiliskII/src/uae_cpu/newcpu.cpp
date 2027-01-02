@@ -30,6 +30,7 @@
 #include "main.h"
 #include "emul_op.h"
 
+extern bool SerialWriteHeldOff(void);	// From serial.cpp
 extern int intlev(void);	// From baisilisk_glue.cpp
 
 #include "m68k.h"
@@ -1324,6 +1325,28 @@ static void do_trace (void)
 // a crashed one may do forever
 void (*InterruptHeldOffHook)(void) = NULL;
 
+static void interrupt_held_off(void)
+{
+	// This is between two instructions of the program, so it must find all registers
+	// and flags as they were
+	static bool active = false;
+	if (!active) {
+		active = true;
+		uae_u32 saved_regs[16];
+		memcpy(saved_regs, regs.regs, sizeof(saved_regs));
+		const struct flag_struct saved_flags = regflags;
+		const flagtype saved_x = regs.x;
+		if (SerialWriteHeldOff()) {
+			memcpy(regs.regs, saved_regs, sizeof(saved_regs));
+			regflags = saved_flags;
+			regs.x = saved_x;
+		}
+		active = false;
+	}
+	if (InterruptHeldOffHook)
+		InterruptHeldOffHook();
+}
+
 int m68k_do_specialties (void)
 {
 #if USE_JIT
@@ -1349,8 +1372,8 @@ int m68k_do_specialties (void)
 				Interrupt (intr);
 				regs.stopped = 0;
 				SPCFLAGS_CLEAR( SPCFLAG_STOP );
-			} else if (intr != -1 && InterruptHeldOffHook)
-				InterruptHeldOffHook();
+			} else if (intr > 0)
+				interrupt_held_off();
 		}
 	}
 	if (SPCFLAGS_TEST( SPCFLAG_TRACE ))
@@ -1362,8 +1385,8 @@ int m68k_do_specialties (void)
 		if (intr != -1 && intr > regs.intmask) {
 			Interrupt (intr);
 			regs.stopped = 0;
-		} else if (intr != -1 && InterruptHeldOffHook)
-			InterruptHeldOffHook();
+		} else if (intr > 0)
+			interrupt_held_off();
 	}
 	if (SPCFLAGS_TEST( SPCFLAG_INT )) {
 		SPCFLAGS_CLEAR( SPCFLAG_INT );

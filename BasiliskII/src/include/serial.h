@@ -46,6 +46,7 @@ extern int16 SerialClose(uint32 pb, uint32 dce, int port);
 #endif
 
 extern void SerialInterrupt(void);
+extern bool SerialWriteHeldOff(void);
 
 // System specific and internal functions/data
 extern void SerialInit(void);
